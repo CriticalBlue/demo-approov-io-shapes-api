@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import request from 'supertest';
 
 describe('v5 Approov warning mode', () => {
@@ -9,6 +10,7 @@ describe('v5 Approov warning mode', () => {
     process.env.ENFORCE_HTTPS = 'false';
     process.env.HTTPS_MODE = 'direct';
     process.env.HTTP_PORT = '0';
+    process.env.APPROOV_SECRET = crypto.randomBytes(32).toString('base64');
     process.env.ENABLE_LOGGING = 'false';
 
     ({ httpServer: server } = await import('../server/index.js'));

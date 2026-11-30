@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import request from 'supertest';
 import { readBooleanEnv } from '../server/utils.js';
 
@@ -9,6 +10,7 @@ describe('Approov enforcement configuration', () => {
     process.env.ENFORCE_HTTPS = 'false';
     process.env.HTTPS_MODE = 'direct';
     process.env.HTTP_PORT = '0';
+    process.env.APPROOV_SECRET = crypto.randomBytes(32).toString('base64');
     process.env.ENABLE_LOGGING = 'false';
     process.env.API_KEY = 'enforcement-test-key';
 

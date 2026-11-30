@@ -139,7 +139,7 @@ HubSpot is not part of the runtime integration. Its current custom-event API req
 | `ENFORCE_HTTPS` | `false` | Redirect HTTP requests to HTTPS. |
 | `HTTPS_MODE` | `direct` | Use `direct` or `x-forwarded-proto`. |
 | `API_KEY` | Demo value | API key for protected endpoints. |
-| `APPROOV_SECRET` | Demo value | Base64 secret for Approov token validation. |
+| `APPROOV_SECRET` | None, required | Base64 secret for Approov token validation. Must decode to at least 32 bytes, or the server does not start. |
 | `ENFORCE_APPROOV` | `true` | Reject invalid Approov tokens. |
 | `ALLOW_DEBUG_TOKENS` | `false` | Accept JSON claim objects for local tests. |
 | `ENABLE_LOGGING` | `true` | Write structured request logs. |

@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import request from 'supertest';
 
 describe('HTTPS enforcement', () => {
@@ -7,6 +8,7 @@ describe('HTTPS enforcement', () => {
     process.env.ENFORCE_HTTPS = 'true';
     process.env.HTTPS_MODE = 'x-forwarded-proto';
     process.env.HTTP_PORT = '0';
+    process.env.APPROOV_SECRET = crypto.randomBytes(32).toString('base64');
     process.env.ENABLE_LOGGING = 'false';
 
     ({ httpServer: server } = await import('../server/index.js'));
