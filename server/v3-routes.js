@@ -2,13 +2,15 @@
 
 import Router from '@koa/router';
 import { requireApiKey, requireApproovToken } from './access-control.js';
-import { randomShape } from './shapes.js';
+import { randomShape, versionedHello } from './shapes.js';
 
 // handle routes
 
 const router = new Router({
   prefix: '/v3'
 });
+
+router.get('/hello', versionedHello('Hello, World! (healthy)'));
 
 router.use('/shapes', async (ctx, next) => {
   requireApproovToken(ctx);

@@ -4,7 +4,7 @@ import { debug } from './utils.js';
 import Router from '@koa/router';
 import { recordAuthCheck, requireApiKey, requireApproovToken } from './access-control.js';
 import { verifyHTTPSig } from './http-sig.js';
-import { randomShape } from './shapes.js';
+import { randomShape, versionedHello } from './shapes.js';
 
 // API key, approov token, and HTTP message signature checks
 
@@ -26,6 +26,8 @@ const abortOnInvalidHTTPSig = (ctx, result) => {
 const router = new Router({
   prefix: '/v5'
 });
+
+router.get('/hello', versionedHello('Hello, World! (healthy)'));
 
 // authorization
 

@@ -5,6 +5,9 @@ import { readBooleanEnv } from './utils.js';
 const SERVICE_NAME = 'shapes-api';
 const SUPPORTED_ENDPOINTS = new Map([
   ['GET /hello', { endpoint: 'hello', api_version: 'health' }],
+  ['GET /v1/hello', { endpoint: 'hello', api_version: 'v1' }],
+  ['GET /v3/hello', { endpoint: 'hello', api_version: 'v3' }],
+  ['GET /v5/hello', { endpoint: 'hello', api_version: 'v5' }],
   ['GET /v1/shapes', { endpoint: 'shapes', api_version: 'v1' }],
   ['GET /v3/shapes', { endpoint: 'shapes', api_version: 'v3' }],
   ['GET /v5/shapes', { endpoint: 'shapes', api_version: 'v5' }]

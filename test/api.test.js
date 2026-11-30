@@ -63,20 +63,38 @@ test('GET /v5/shapes keeps the unsigned compatibility path when ipk is absent', 
 });
 
 test.each([
+  ['/v1/hello', 'Hello, World!'],
+  ['/v1/hello/', 'Hello, World!'],
+  ['/v3/hello', 'Hello, World! (healthy)'],
+  ['/v5/hello', 'Hello, World! (healthy)']
+])('GET %s keeps the public hello used by published quickstarts', async (path, status) => {
+  const response = await request(server).get(path);
+
+  expect(response.status).toBe(200);
+  expect(response.body).toEqual({ text: 'Hello, World!', status });
+});
+
+test('GET /v1/shapes/ with a trailing slash still works', async () => {
+  const response = await request(server)
+    .get('/v1/shapes/')
+    .set('Api-Key', apiKey);
+
+  expect(response.status).toBe(200);
+  expect(shapes).toContain(response.body.shape);
+});
+
+test.each([
   '/',
   '/robots.txt',
   '/shapes',
-  '/v1/hello',
   '/v1/forms',
   '/v2/hello',
   '/v2/shapes',
   '/v2/forms',
-  '/v3/hello',
   '/v3/forms',
   '/v4/hello',
   '/v4/shapes',
-  '/v4/register',
-  '/v5/hello'
+  '/v4/register'
 ])('GET %s is not exposed', async path => {
   const response = await request(server).get(path);
 

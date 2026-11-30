@@ -1,10 +1,11 @@
 # Approov Shapes API
 
-This server supports the Approov mobile quickstarts. It exposes four `GET` endpoints and no other application endpoints.
+This server supports the Approov mobile quickstarts. It exposes these `GET` endpoints and no other application endpoints.
 
 | Endpoint | Access control | Purpose |
 |---|---|---|
 | `GET /hello` | Public | Confirm the connection. |
+| `GET /v1/hello`, `/v3/hello`, `/v5/hello` | Public | Confirm the connection. Kept for published quickstarts. Returns JSON. |
 | `GET /v1/shapes` | API key | Return a random shape. |
 | `GET /v3/shapes` | API key and Approov token | Return a random shape. |
 | `GET /v5/shapes` | API key, Approov token, and conditional message signature | Return a random shape. |
