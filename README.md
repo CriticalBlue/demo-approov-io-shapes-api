@@ -52,11 +52,19 @@ Set `ENFORCE_APPROOV=false` only for a controlled warning-mode test. In this mod
 
 The `v5` endpoint checks HTTP message signatures (RFC 9421) as the Approov service layers send them. A request can carry an `install` signature, an `account` signature, or both, as members of one `Signature` header.
 
-- `install` is checked with the token's `ipk` claim.
-- `account` is checked only for tokens from the account whose message signing secret the server holds: the token's `mskid` must equal `APPROOV_ACCOUNT_MESSAGE_SIGNING_KEY_ID`. The key is derived for the token's device (`did`). Every Approov account uses the same token secret for this API, but each has its own message signing secret, so `account` members from other accounts are logged as not verified and do not fail the request.
-- If the token gives a key for either member, the request must be signed. It passes when at least one member verifies and no member that could be checked fails. A member with no key is logged as not verified.
+- **`install` is checked.** If the token has an `ipk` claim, the request must carry a valid `install` signature, verified with that key.
+- **`account` is never checked.** Account signatures are made with a secret that is private to each Approov account, and any account can call this API. An `account` signature is accepted next to a valid `install` signature, and the response says it was not checked. A request with only an `account` signature and an `ipk` token is rejected, because accepting it would skip the install check.
 
-Each signature must cover `@method`, `@target-uri` (or `@path`) and the `approov-token` header, and carry `created`. `created` may differ from the server clock by up to 5 minutes, because older layers use the device clock. The server also accepts signatures sent as a quoted string (older okhttp and React Native Android layers) and a signed target URI with an explicit `:443` (Apple layers).
+Every `v5` `shapes` response reports what was checked in `message_signature`:
+
+| Field | Values |
+| --- | --- |
+| `install` | `valid`, or `not_required` when the token has no `ipk` |
+| `account` | `not_checked` when an account signature was sent, otherwise `not_sent` |
+
+The `status` text says the same, for example `Circle (approoved with valid install message signature, account signature not checked)`.
+
+The `install` signature must cover `@method`, `@target-uri` (or `@path`) and the `approov-token` header, and carry `created`. `created` may differ from the server clock by up to 5 minutes, because older layers use the device clock. The server also accepts signatures sent as a quoted string (older okhttp and React Native Android layers) and a signed target URI with an explicit `:443` (Apple layers).
 
 A request without a token is rejected. If the token header holds a fetch status such as `NO_NETWORK`, or an `Approov-Status` header is sent, the status is in the response and the log.
 
@@ -149,8 +157,6 @@ HubSpot is not part of the runtime integration. Its current custom-event API req
 | `HTTPS_MODE` | `direct` | Use `direct` or `x-forwarded-proto`. |
 | `API_KEY` | Demo value | API key for protected endpoints. |
 | `APPROOV_SECRET` | None, required | Base64 secret for Approov token validation. Must decode to at least 32 bytes, or the server does not start. |
-| `APPROOV_ACCOUNT_MESSAGE_SIGNING_SECRET` | Empty | One account's message signing secret, from `approov secret -messageSigningKey get-base64url`. Set it to check that account's `account` signatures on `v5`. |
-| `APPROOV_ACCOUNT_MESSAGE_SIGNING_KEY_ID` | Empty | The `mskid` claim in that account's tokens. Required with the secret. |
 | `ENFORCE_APPROOV` | `true` | Reject invalid Approov tokens. |
 | `ALLOW_DEBUG_TOKENS` | `false` | Accept JSON claim objects for local tests. |
 | `ENABLE_LOGGING` | `true` | Write structured request logs. |

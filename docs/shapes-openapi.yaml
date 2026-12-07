@@ -106,7 +106,10 @@ paths:
     get:
       operationId: getV5Shape
       summary: Get a shape with optional installation message signing
-      description: The server requires a message signature when the valid Approov token contains an `ipk` claim.
+      description: >-
+        When the valid Approov token contains an `ipk` claim, the request must carry a valid `install` message
+        signature. `account` signatures are accepted next to it but never checked, because each Approov account's
+        message signing secret is private. The response reports both in `message_signature`.
       parameters:
         - $ref: '#/components/parameters/Quickstart'
         - $ref: '#/components/parameters/SignatureInput'
@@ -181,6 +184,21 @@ components:
             - Triangle
         status:
           type: string
+        message_signature:
+          type: object
+          description: Which message signatures were checked. Only on `/v5/shapes`.
+          properties:
+            install:
+              type: string
+              enum:
+                - valid
+                - not_required
+            account:
+              type: string
+              description: Account signatures are never checked by this API.
+              enum:
+                - not_checked
+                - not_sent
     Error:
       type: object
       required:

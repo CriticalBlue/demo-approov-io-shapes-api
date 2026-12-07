@@ -34,16 +34,6 @@ describe('v5 HTTP message signatures', () => {
 
   afterAll(() => new Promise(resolve => server.close(resolve)));
 
-  beforeEach(() => {
-    process.env.APPROOV_ACCOUNT_MESSAGE_SIGNING_SECRET = accountSecret.toString('base64url');
-    process.env.APPROOV_ACCOUNT_MESSAGE_SIGNING_KEY_ID = 'A8362-';
-  });
-
-  afterEach(() => {
-    delete process.env.APPROOV_ACCOUNT_MESSAGE_SIGNING_SECRET;
-    delete process.env.APPROOV_ACCOUNT_MESSAGE_SIGNING_KEY_ID;
-  });
-
   const tokenFor = (claims = {}) => jwt.sign({ did: deviceId, ipk, mskid: 'A8362-', ...claims }, secret, { expiresIn: '1m' });
 
   // Sends GET <path> to the server, signed for <signedUri> (by default the URI of the request itself).
@@ -67,6 +57,14 @@ describe('v5 HTTP message signatures', () => {
 
   const expectValid = response => {
     expect(response.body.status).toMatch(/approoved with valid message signature/);
+    expect(response.body.message_signature).toEqual({ install: 'valid', account: 'not_sent' });
+    expect(response.status).toBe(200);
+  };
+
+  // Account signatures are accepted next to a valid install signature but never checked, and the response says so.
+  const expectValidWithAccountNotChecked = response => {
+    expect(response.body.status).toMatch(/approoved with valid install message signature, account signature not checked/);
+    expect(response.body.message_signature).toEqual({ install: 'valid', account: 'not_checked' });
     expect(response.status).toBe(200);
   };
 
@@ -88,16 +86,23 @@ describe('v5 HTTP message signatures', () => {
       expectValid(await signedRequest({ paramOrder: 'alg-last' }));
     });
 
-    test('3.7.x combined: install and account members', async () => {
-      expectValid(await signedRequest({ members: ['install', 'account'], paramOrder: 'alg-last' }));
+    test('3.7.x combined: install and account members, account not checked', async () => {
+      expectValidWithAccountNotChecked(await signedRequest({ members: ['install', 'account'], paramOrder: 'alg-last' }));
     });
 
-    test('3.7.x account only, from a device whose install key cannot sign', async () => {
-      expectValid(await signedRequest({ members: ['account'] }));
+    test('3.7.x combined from any account: a bad account member is not checked', async () => {
+      expectValidWithAccountNotChecked(await signedRequest({
+        members: ['install', 'account'],
+        signKeys: { ...keys, accountKey: crypto.randomBytes(64) }
+      }));
     });
 
-    test('account only, when the account has no install public key', async () => {
-      expectValid(await signedRequest({ members: ['account'], claims: { ipk: undefined } }));
+    test('account only, when the token has no ipk: accepted, account not checked', async () => {
+      const response = await signedRequest({ members: ['account'], claims: { ipk: undefined } });
+
+      expect(response.status).toBe(200);
+      expect(response.body.status).toMatch(/approoved without message signature, account signature not checked/);
+      expect(response.body.message_signature).toEqual({ install: 'not_required', account: 'not_checked' });
     });
 
     test('Apple layers: explicit :443 in the signed target URI', async () => {
@@ -172,26 +177,9 @@ describe('v5 HTTP message signatures', () => {
       expectRejected(await signedRequest({ signKeys: { ...keys, installPrivateKey: other.privateKey } }), 'invalid message signature');
     });
 
-    test('a valid install member next to a bad account member', async () => {
-      expectRejected(await signedRequest({
-        members: ['install', 'account'],
-        signKeys: { ...keys, accountKey: crypto.randomBytes(64) }
-      }), 'invalid message signature');
-    });
-
-    test('an account member signed with the account secret instead of the device key', async () => {
-      expectRejected(await signedRequest({ members: ['account'], signKeys: { ...keys, accountKey: accountSecret } }),
-        'invalid message signature');
-    });
-
-    test('an account member for another device', async () => {
-      expectRejected(await signedRequest({ members: ['account'], claims: { did: crypto.randomBytes(16).toString('base64') } }),
-        'invalid message signature');
-    });
-
-    test('only an account member when the server has no account secret', async () => {
-      delete process.env.APPROOV_ACCOUNT_MESSAGE_SIGNING_SECRET;
-      expectRejected(await signedRequest({ members: ['account'] }), 'no verifiable message signature');
+    test('only an account member when the token has an ipk', async () => {
+      expectRejected(await signedRequest({ members: ['account'] }),
+        'install message signature required: account signatures are not checked by this API');
     });
 
     test('a malformed ipk claim', async () => {
@@ -199,41 +187,8 @@ describe('v5 HTTP message signatures', () => {
     });
   });
 
-  // Every Approov account shares the Shapes token secret, but each has its own message signing secret. The server
-  // holds at most one account's secret, so it must not judge account signatures from other accounts.
-  describe('account signatures from other accounts', () => {
-    const otherAccountKeys = { ...keys, accountKey: crypto.randomBytes(64) };
-
-    test('pass on the install member, with the account member not verified', async () => {
-      expectValid(await signedRequest({
-        members: ['install', 'account'],
-        claims: { mskid: 'OTHER1' },
-        signKeys: otherAccountKeys
-      }));
-    });
-
-    test('need no signature when the token has no ipk', async () => {
-      const response = await signedRequest({
-        members: ['account'],
-        claims: { mskid: 'OTHER1', ipk: undefined },
-        signKeys: otherAccountKeys
-      });
-
-      expect(response.status).toBe(200);
-      expect(response.body.status).toMatch(/approoved without message signature/);
-    });
-
-    test('are rejected as unverifiable when the token has an ipk but only an account member is sent', async () => {
-      expectRejected(await signedRequest({
-        members: ['account'],
-        claims: { mskid: 'OTHER1' },
-        signKeys: otherAccountKeys
-      }), 'no verifiable message signature');
-    });
-  });
-
   describe('requests that need no signature', () => {
-    test('a token without ipk or mskid', async () => {
+    test('a token without ipk', async () => {
       const response = await request(server)
         .get('/v5/shapes')
         .set('Api-Key', apiKey)
@@ -243,16 +198,6 @@ describe('v5 HTTP message signatures', () => {
       expect(response.body.status).toMatch(/approoved without message signature/);
     });
 
-    test('a token with mskid but no ipk when the server has no account secret', async () => {
-      delete process.env.APPROOV_ACCOUNT_MESSAGE_SIGNING_SECRET;
-      const response = await request(server)
-        .get('/v5/shapes')
-        .set('Api-Key', apiKey)
-        .set('Approov-Token', tokenFor({ ipk: undefined }));
-
-      expect(response.status).toBe(200);
-      expect(response.body.status).toMatch(/approoved without message signature/);
-    });
   });
 
   test('keeps the single health endpoint public', async () => {

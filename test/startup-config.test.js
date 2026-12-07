@@ -33,13 +33,6 @@ describe('startup configuration', () => {
     expect(result.stderr).toContain("LOG_CLIENT_IP must be either 'true' or 'false'");
   });
 
-  test('refuses an account message signing secret without its key ID', () => {
-    const result = startServer({ APPROOV_ACCOUNT_MESSAGE_SIGNING_SECRET: crypto.randomBytes(64).toString('base64url') });
-
-    expect(result.status).not.toBe(0);
-    expect(result.stderr).toContain('APPROOV_ACCOUNT_MESSAGE_SIGNING_KEY_ID together');
-  });
-
   test('names every invalid flag at once', () => {
     const result = startServer({ ENABLE_LOGGING: 'on', ENFORCE_HTTPS: '1' });
 
