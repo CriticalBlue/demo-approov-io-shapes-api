@@ -3,6 +3,7 @@
 import dotenv from 'dotenv';
 import { assertBooleanFlags, readBooleanEnv } from './utils.js';
 import { assertApproovSecret } from './auth.js';
+import { assertAccountMessageSigningSecret } from './http-sig.js';
 import { googleAnalyticsConfiguration, logEvent, usageTracking } from './observability.js';
 import Koa from 'koa';
 import cors from '@koa/cors';
@@ -42,6 +43,7 @@ logEvent(analyticsConfiguration.enabled && !analyticsConfiguration.valid ? 'erro
 });
 
 assertApproovSecret();
+assertAccountMessageSigningSecret();
 
 if (!['direct', 'x-forwarded-proto'].includes(HTTPS_MODE)) {
   throw new Error(`HTTPS_MODE '${HTTPS_MODE}' not recognized`);

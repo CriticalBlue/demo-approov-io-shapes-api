@@ -3,7 +3,7 @@
 import { debug } from './utils.js';
 import Router from '@koa/router';
 import { recordAuthCheck, requireApiKey, requireApproovToken } from './access-control.js';
-import { verifyHTTPSig } from './http-sig.js';
+import { signatureRequired, verifyHTTPSig } from './http-sig.js';
 import { randomShape, versionedHello } from './shapes.js';
 
 // API key, approov token, and HTTP message signature checks
@@ -37,13 +37,12 @@ router.use('/shapes', async (ctx, next) => {
   // Check the Approov token and extract the token claims
   const tokenResult = requireApproovToken(ctx);
 
-  // Check whether the Approov token contains an installation public key (ipk) claim. If it does, we use this to verify
-  // the HTTP signature. If it does not, we know that the message has no signature that we should check in the demo
-  // server and accept the message.
-  const pubKey = tokenResult.claims?.ipk;
+  // A token with an installation public key (ipk), or with an account signing key id (mskid) when this server has
+  // the account message signing secret, means the request must carry a signature we can check. Otherwise the
+  // request needs no signature.
   ctx.state.messageSignatureVerified = false;
-  if (pubKey) {
-    const msgSignResult = await verifyHTTPSig(ctx, pubKey);
+  if (signatureRequired(tokenResult.claims)) {
+    const msgSignResult = await verifyHTTPSig(ctx, tokenResult.claims);
     abortOnInvalidHTTPSig(ctx, msgSignResult);
     ctx.state.messageSignatureVerified = true;
   } else {
@@ -53,7 +52,7 @@ router.use('/shapes', async (ctx, next) => {
       {
         control: 'message_signature',
         result: 'not_required',
-        reason: 'Approov token has no ipk claim',
+        reason: 'Approov token gives no signature key',
         enforced: false
       }
     ];

@@ -50,9 +50,15 @@ Set `APPROOV_SECRET` to the base64 Approov token secret. The server validates Ap
 
 Set `ENFORCE_APPROOV=false` only for a controlled warning-mode test. In this mode, the server accepts an invalid or missing Approov token.
 
-The `v5` endpoint reads the optional `ipk` claim from a valid Approov token. If the claim exists, the server requires a valid HTTP message signature.
+The `v5` endpoint checks HTTP message signatures (RFC 9421) as the Approov service layers send them. A request can carry an `install` signature, an `account` signature, or both, as members of one `Signature` header.
 
-The signature must cover `@method` and `@target-uri`, which the Approov service layers sign by default. A signature over `@method` and `@path` is also accepted.
+- `install` is checked with the token's `ipk` claim.
+- `account` is checked when the token has `mskid` and `APPROOV_ACCOUNT_MESSAGE_SIGNING_SECRET` is set. The key is derived for the token's device (`did`), so it differs per device.
+- If the token gives a key for either member, the request must be signed. It passes when at least one member verifies and no member that could be checked fails. A member with no key is logged as not verified.
+
+Each signature must cover `@method`, `@target-uri` (or `@path`) and the `approov-token` header, and carry `created`. `created` may differ from the server clock by up to 5 minutes, because older layers use the device clock. The server also accepts signatures sent as a quoted string (older okhttp and React Native Android layers) and a signed target URI with an explicit `:443` (Apple layers).
+
+A request without a token is rejected. If the token header holds a fetch status such as `NO_NETWORK`, or an `Approov-Status` header is sent, the status is in the response and the log.
 
 ## Detailed request logs for Dozzle
 
@@ -143,6 +149,7 @@ HubSpot is not part of the runtime integration. Its current custom-event API req
 | `HTTPS_MODE` | `direct` | Use `direct` or `x-forwarded-proto`. |
 | `API_KEY` | Demo value | API key for protected endpoints. |
 | `APPROOV_SECRET` | None, required | Base64 secret for Approov token validation. Must decode to at least 32 bytes, or the server does not start. |
+| `APPROOV_ACCOUNT_MESSAGE_SIGNING_SECRET` | Empty | Account message signing secret from `approov secret -messageSigningKey get-base64url`. Set it to check `account` signatures on `v5`. |
 | `ENFORCE_APPROOV` | `true` | Reject invalid Approov tokens. |
 | `ALLOW_DEBUG_TOKENS` | `false` | Accept JSON claim objects for local tests. |
 | `ENABLE_LOGGING` | `true` | Write structured request logs. |
