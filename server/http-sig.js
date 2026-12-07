@@ -6,7 +6,28 @@ import { debug } from './utils.js';
 // npm install git+https://github.com/misskey-dev/node-http-message-signatures.git
 import { verifyDigestHeader, parseRequestSignature, verifyParsedSignature } from '@misskey-dev/node-http-message-signatures';
 
-const REQUIRED_SIGNATURE_COMPONENTS = ['@method', '@path'];
+// A signature must bind the method and the request target. The Approov service layers sign @target-uri by
+// default; @path is still accepted. The library requires every listed component, so try each set in turn.
+const REQUIRED_SIGNATURE_COMPONENT_SETS = [
+    ['@method', '@target-uri'],
+    ['@method', '@path']
+];
+
+const parseBoundSignature = (req) => {
+    let lastError;
+    for (const requiredComponents of REQUIRED_SIGNATURE_COMPONENT_SETS) {
+        try {
+            return parseRequestSignature(req, {
+                requiredComponents: {
+                    rfc9421: requiredComponents
+                }
+            });
+        } catch (error) {
+            lastError = error;
+        }
+    }
+    throw lastError;
+};
 
 const publicKeyPEMFromClaim = (publicKey) => {
     if (typeof publicKey !== 'string' || publicKey.length === 0 || publicKey.length > 4096) {
@@ -71,11 +92,7 @@ const verifyHTTPSig = async (ctx, publicKey) => {
     let parsedSignature = null;
     try {
         // pass the node request object (ctx.req), *not* the Koa request object (ctx.request)
-        parsedSignature = parseRequestSignature(ctx.req, {
-            requiredComponents: {
-                rfc9421: REQUIRED_SIGNATURE_COMPONENTS
-            }
-        });
+        parsedSignature = parseBoundSignature(ctx.req);
         if (parsedSignature.version !== 'rfc9421') {
             return { valid: false, status: 'unsupported message signature format' };
         }

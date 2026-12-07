@@ -52,6 +52,8 @@ Set `ENFORCE_APPROOV=false` only for a controlled warning-mode test. In this mod
 
 The `v5` endpoint reads the optional `ipk` claim from a valid Approov token. If the claim exists, the server requires a valid HTTP message signature.
 
+The signature must cover `@method` and `@target-uri`, which the Approov service layers sign by default. A signature over `@method` and `@path` is also accepted.
+
 ## Detailed request logs for Dozzle
 
 The server writes one structured JSON record for each request. Dozzle reads these records from the container's standard output. Successful requests use level `info`, rejected requests use `warn`, and server failures use `error`.

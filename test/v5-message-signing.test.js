@@ -30,11 +30,11 @@ describe('v5 HTTP message signatures', () => {
 
   const approovToken = claims => jwt.sign(claims, secret, { expiresIn: '1h' });
 
-  const signatureHeaders = async (path = '/v5/shapes', identifiers = ['@method', '@path']) => {
+  const signatureHeaders = async (path = '/v5/shapes', identifiers = ['@method', '@path'], host = 'shapes.test') => {
     const signableRequest = {
       method: 'GET',
       url: path,
-      headers: { host: 'shapes.test' }
+      headers: { host }
     };
     await signAsRFC9421ToRequestOrResponse(signableRequest, {
       approov: {
@@ -49,9 +49,10 @@ describe('v5 HTTP message signatures', () => {
   };
 
   const signedRequest = async (options = {}) => {
-    const headers = await signatureHeaders(options.path, options.identifiers);
+    const headers = await signatureHeaders(options.path, options.identifiers, options.signedHost);
     return request(server)
       .get('/v5/shapes')
+      .set('Host', 'shapes.test')
       .set('Api-Key', apiKey)
       .set('Approov-Token', approovToken({ ipk: options.ipk ?? publicKeyClaim }))
       .set(headers);
@@ -97,6 +98,21 @@ describe('v5 HTTP message signatures', () => {
     expect(response.body.status).toMatch(/approoved with valid message signature/);
   });
 
+  // The Approov service layers sign @method and @target-uri by default, not @path.
+  test('accepts a signature bound to the method and target URI, as the service layers sign it', async () => {
+    const response = await signedRequest({ identifiers: ['@method', '@target-uri'] });
+
+    expect(response.status).toBe(200);
+    expect(response.body.status).toMatch(/approoved with valid message signature/);
+  });
+
+  test('rejects a target URI signature made for a different host', async () => {
+    const response = await signedRequest({ identifiers: ['@method', '@target-uri'], signedHost: 'other.test' });
+
+    expect(response.status).toBe(400);
+    expect(response.body.status).toBe('invalid message signature');
+  });
+
   test('rejects a missing signature when the token contains an ipk', async () => {
     const response = await request(server)
       .get('/v5/shapes')
@@ -114,7 +130,7 @@ describe('v5 HTTP message signatures', () => {
     expect(response.body.status).toBe('invalid message signature');
   });
 
-  test('rejects signatures that do not bind the request path', async () => {
+  test('rejects signatures that bind neither the path nor the target URI', async () => {
     const response = await signedRequest({ identifiers: ['@method'] });
 
     expect(response.status).toBe(400);
