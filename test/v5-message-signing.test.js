@@ -36,10 +36,12 @@ describe('v5 HTTP message signatures', () => {
 
   beforeEach(() => {
     process.env.APPROOV_ACCOUNT_MESSAGE_SIGNING_SECRET = accountSecret.toString('base64url');
+    process.env.APPROOV_ACCOUNT_MESSAGE_SIGNING_KEY_ID = 'A8362-';
   });
 
   afterEach(() => {
     delete process.env.APPROOV_ACCOUNT_MESSAGE_SIGNING_SECRET;
+    delete process.env.APPROOV_ACCOUNT_MESSAGE_SIGNING_KEY_ID;
   });
 
   const tokenFor = (claims = {}) => jwt.sign({ did: deviceId, ipk, mskid: 'A8362-', ...claims }, secret, { expiresIn: '1m' });
@@ -194,6 +196,39 @@ describe('v5 HTTP message signatures', () => {
 
     test('a malformed ipk claim', async () => {
       expectRejected(await signedRequest({ claims: { ipk: 'not-a-public-key' } }), 'invalid message signature public key');
+    });
+  });
+
+  // Every Approov account shares the Shapes token secret, but each has its own message signing secret. The server
+  // holds at most one account's secret, so it must not judge account signatures from other accounts.
+  describe('account signatures from other accounts', () => {
+    const otherAccountKeys = { ...keys, accountKey: crypto.randomBytes(64) };
+
+    test('pass on the install member, with the account member not verified', async () => {
+      expectValid(await signedRequest({
+        members: ['install', 'account'],
+        claims: { mskid: 'OTHER1' },
+        signKeys: otherAccountKeys
+      }));
+    });
+
+    test('need no signature when the token has no ipk', async () => {
+      const response = await signedRequest({
+        members: ['account'],
+        claims: { mskid: 'OTHER1', ipk: undefined },
+        signKeys: otherAccountKeys
+      });
+
+      expect(response.status).toBe(200);
+      expect(response.body.status).toMatch(/approoved without message signature/);
+    });
+
+    test('are rejected as unverifiable when the token has an ipk but only an account member is sent', async () => {
+      expectRejected(await signedRequest({
+        members: ['account'],
+        claims: { mskid: 'OTHER1' },
+        signKeys: otherAccountKeys
+      }), 'no verifiable message signature');
     });
   });
 

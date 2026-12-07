@@ -2,7 +2,11 @@
 //
 // The Approov service layers send one Signature and one Signature-Input dictionary. It holds an `install` member
 // (ecdsa-p256-sha256, verified with the token's ipk claim), an `account` member (hmac-sha256, verified with a key
-// derived for the token's device), or both. A request passes when at least one member verifies and no member that
+// derived for the token's device), or both.
+//
+// Every Approov account shares the Shapes token secret, but each account has its own message signing secret. The
+// server holds at most one account's secret, so it checks `account` members only for tokens whose mskid is that
+// secret's key ID. Account members from every other account are not verified. A request passes when at least one member verifies and no member that
 // could be checked fails. A member the server has no key for is logged as not verified and does not fail the request.
 
 import crypto, { createPublicKey } from 'crypto';
@@ -42,13 +46,24 @@ const accountMessageSigningSecret = () => {
     return value ? Buffer.from(value, 'base64url') : null;
 };
 
-// The account message signing secret is optional. When it is set it must look like a real secret.
+const accountMessageSigningKeyId = () => process.env.APPROOV_ACCOUNT_MESSAGE_SIGNING_KEY_ID || '';
+
+// The account secret and its key ID are optional, but go together. The key ID is the mskid claim in that account's
+// tokens.
 const assertAccountMessageSigningSecret = () => {
     const secret = accountMessageSigningSecret();
     if (secret && secret.length < 32) {
         throw new Error('APPROOV_ACCOUNT_MESSAGE_SIGNING_SECRET must decode to at least 32 bytes');
     }
+    if (Boolean(secret) !== Boolean(accountMessageSigningKeyId())) {
+        throw new Error('set APPROOV_ACCOUNT_MESSAGE_SIGNING_SECRET and APPROOV_ACCOUNT_MESSAGE_SIGNING_KEY_ID together');
+    }
 };
+
+// Whether this server holds the message signing secret of the account that issued the token.
+const holdsAccountKeyFor = (claims) =>
+    Boolean(accountMessageSigningSecret()) && Boolean(claims?.mskid) &&
+    claims.mskid === accountMessageSigningKeyId() && typeof claims.did === 'string';
 
 // The SDK signs the account member with a key for its own device: HMAC-SHA-512 of the account message signing
 // secret and the device ID from the token's `did` claim. Never use the secret itself as the HMAC key.
@@ -93,16 +108,14 @@ const verificationKeys = (claims) => {
     if (claims?.ipk) {
         keys.install = { publicKey: publicKeyFromClaim(claims.ipk) };
     }
-    const secret = accountMessageSigningSecret();
-    if (claims?.mskid && secret && typeof claims.did === 'string') {
-        keys.account = { key: accountKeyForDevice(secret, claims.did) };
+    if (holdsAccountKeyFor(claims)) {
+        keys.account = { key: accountKeyForDevice(accountMessageSigningSecret(), claims.did) };
     }
     return keys;
 };
 
 // Whether this token means the request must carry a signature we can check.
-const signatureRequired = (claims) =>
-    Boolean(claims?.ipk) || Boolean(claims?.mskid && accountMessageSigningSecret() && claims?.did);
+const signatureRequired = (claims) => Boolean(claims?.ipk) || holdsAccountKeyFor(claims);
 
 // Apple layers sign @target-uri as the app wrote the URL, so an explicit :443 can be in the signed value even though
 // it never reaches the server. Try the base with and without it.
@@ -117,7 +130,8 @@ const signatureBaseVariants = (base) => {
 
 const verifyMember = (member, entry, keys) => {
     if (keys[member] === undefined) {
-        return { member, result: 'not_verified', reason: `no ${member} key for this token` };
+        const reason = member === 'account' ? 'no account key for this token\'s account' : `no ${member} key for this token`;
+        return { member, result: 'not_verified', reason };
     }
     if (entry.algorithm && entry.algorithm.toLowerCase() !== ALGORITHM_FOR_MEMBER[member]) {
         return { member, result: 'invalid', reason: `unexpected alg ${entry.algorithm}` };
