@@ -112,7 +112,7 @@ service:"shapes-api" AND event:"api_request" AND supported_endpoint:true
 
 ## Optional Google Analytics export
 
-The API can send supported requests to Google Analytics 4 through the Measurement Protocol. This export is disabled by default.
+The API can send successful `/v1`, `/v3` and `/v5` `shapes` requests to Google Analytics 4 through the Measurement Protocol. Rejected requests and `/hello` are not sent, because they need no Approov token. At most 20 events are in flight at once; past that, events are dropped and logged as skipped. This export is disabled by default.
 
 Set these environment variables:
 

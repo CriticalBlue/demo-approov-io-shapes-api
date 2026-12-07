@@ -260,3 +260,62 @@ test('does not call GA when analytics is disabled', async () => {
   });
   expect(fetchImplementation).not.toHaveBeenCalled();
 });
+
+describe('which requests reach Google Analytics', () => {
+  const configureAnalytics = () => {
+    process.env.ENABLE_GOOGLE_ANALYTICS = 'true';
+    process.env.GA_MEASUREMENT_ID = 'G-ABC123';
+    process.env.GA_API_SECRET = 'analytics-secret';
+    process.env.TRACKING_HASH_SALT = 'a-secret-pepper-that-is-long-enough';
+    process.env.ENABLE_LOGGING = 'false';
+  };
+
+  const track = async ctx => {
+    const fetchSpy = jest.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true, status: 204 });
+    try {
+      await usageTracking()(ctx, async () => {});
+      await new Promise(resolve => setImmediate(resolve));
+      return fetchSpy.mock.calls.length;
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  };
+
+  test('sends an event for a successful shapes request', async () => {
+    configureAnalytics();
+
+    await expect(track(context())).resolves.toBe(1);
+  });
+
+  test('sends nothing for a rejected request', async () => {
+    configureAnalytics();
+    const ctx = { ...context(), status: 400, body: { status: 'invalid approov token' } };
+
+    await expect(track(ctx)).resolves.toBe(0);
+  });
+
+  test('sends nothing for the public hello endpoint', async () => {
+    configureAnalytics();
+    const ctx = { ...context(), originalUrl: '/hello', url: '/hello', path: '/hello', query: {}, body: 'Hello, World!' };
+
+    await expect(track(ctx)).resolves.toBe(0);
+  });
+
+  test('caps the number of events in flight', async () => {
+    configureAnalytics();
+    const pending = [];
+    const fetchImplementation = jest.fn(() => new Promise(resolve => pending.push(resolve)));
+    const usageEvent = { endpoint: 'shapes', api_version: 'v3', outcome: 'success', device_id_hash: '1234567890abcdef1234567890abcdef' };
+
+    const sends = Array.from({ length: 25 }, () => sendGoogleAnalyticsEvent(usageEvent, fetchImplementation));
+    pending.forEach(resolve => resolve({ ok: true, status: 204 }));
+    const results = await Promise.all(sends);
+
+    expect(fetchImplementation).toHaveBeenCalledTimes(20);
+    expect(results.filter(result => result.reason === 'too_many_in_flight')).toHaveLength(5);
+
+    // the slots are free again once the sends finish
+    await expect(sendGoogleAnalyticsEvent(usageEvent, jest.fn().mockResolvedValue({ ok: true, status: 204 })))
+      .resolves.toEqual({ sent: true, status_code: 204 });
+  });
+});

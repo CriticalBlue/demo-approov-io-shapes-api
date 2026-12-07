@@ -13,6 +13,9 @@ const SUPPORTED_ENDPOINTS = new Map([
   ['GET /v5/shapes', { endpoint: 'shapes', api_version: 'v5' }]
 ]);
 const GA_HOSTS = new Set(['www.google-analytics.com', 'region1.google-analytics.com']);
+// Each send waits up to 1.5 s. Past this many in flight, new events are dropped rather than queued.
+const MAX_GA_SENDS_IN_FLIGHT = 20;
+let gaSendsInFlight = 0;
 
 const compact = (value) => Object.fromEntries(
   Object.entries(value).filter(([, entry]) => entry !== undefined && entry !== null && entry !== '')
@@ -288,6 +291,9 @@ const sendGoogleAnalyticsEvent = async (usageEvent, fetchImplementation = global
   if (!clientId) {
     return { sent: false, reason: 'missing_pseudonymous_identity' };
   }
+  if (gaSendsInFlight >= MAX_GA_SENDS_IN_FLIGHT) {
+    return { sent: false, reason: 'too_many_in_flight' };
+  }
 
   const params = compact({
     endpoint: usageEvent.endpoint,
@@ -311,6 +317,7 @@ const sendGoogleAnalyticsEvent = async (usageEvent, fetchImplementation = global
   });
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 1500);
+  gaSendsInFlight += 1;
 
   try {
     const response = await fetchImplementation(
@@ -330,9 +337,15 @@ const sendGoogleAnalyticsEvent = async (usageEvent, fetchImplementation = global
     }
     return { sent: true, status_code: response.status };
   } finally {
+    gaSendsInFlight -= 1;
     clearTimeout(timeout);
   }
 };
+
+// Only requests that passed the Approov checks count as quickstart usage. Rejected requests and /hello need no
+// token, so anyone could write those events into the GA4 property.
+const shouldSendToAnalytics = usageEvent =>
+  usageEvent.supported_endpoint && usageEvent.endpoint === 'shapes' && usageEvent.outcome === 'success';
 
 const usageTracking = () => async (ctx, next) => {
   const startedAt = performance.now();
@@ -346,7 +359,7 @@ const usageTracking = () => async (ctx, next) => {
     const requestLogLevel = ctx.status >= 500 ? 'error' : ctx.status >= 400 ? 'warn' : 'info';
     logEvent(requestLogLevel, usageEvent);
 
-    if (usageEvent.supported_endpoint) {
+    if (shouldSendToAnalytics(usageEvent)) {
       void sendGoogleAnalyticsEvent(usageEvent).then((result) => {
         if (result.sent) {
           logEvent('info', {
