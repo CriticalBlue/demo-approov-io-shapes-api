@@ -4,6 +4,7 @@ import { debug } from './utils.js';
 import Router from '@koa/router';
 import { recordAuthCheck, requireApiKey, requireApproovToken } from './access-control.js';
 import { ACCOUNT_NOT_CHECKED, hasAccountSignature, signatureRequired, verifyHTTPSig } from './http-sig.js';
+import { explainSignature } from './rejections.js';
 import { randomShape, versionedHello } from './shapes.js';
 
 // API key, approov token, and HTTP message signature checks
@@ -14,6 +15,7 @@ const abortOnInvalidHTTPSig = (ctx, result) => {
   if (!valid) {
     ctx.state.auth_failure = status;
     ctx.state.rejectionStage = 'message_signature';
+    ctx.state.rejection = explainSignature(result);
     debug(`HTTP signature validation failed: ${status} - error`);
     ctx.throw(400, status);
   }

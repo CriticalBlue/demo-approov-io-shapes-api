@@ -1,5 +1,6 @@
 import { verifyApiKey } from './api-key.js';
 import { verifyToken } from './auth.js';
+import { explainApiKey, explainToken } from './rejections.js';
 import { debug, readBooleanEnv } from './utils.js';
 
 const recordAuthCheck = (ctx, control, result, enforced = true) => {
@@ -26,6 +27,7 @@ const requireApiKey = (ctx) => {
   if (!result.valid) {
     ctx.state.auth_failure = result.status;
     ctx.state.rejectionStage = 'api_key';
+    ctx.state.rejection = explainApiKey(result);
     debug(`api key validation failed: ${result.status}`);
     ctx.throw(400, result.status);
   }
@@ -43,6 +45,7 @@ const requireApproovToken = (ctx) => {
     ctx.state.auth_failure = result.status;
     if (enforceApproov) {
       ctx.state.rejectionStage = 'approov_token';
+      ctx.state.rejection = explainToken(result);
       debug(`Approov token validation failed: ${result.status}`);
       ctx.throw(400, result.status);
     }

@@ -91,9 +91,15 @@ const signatureBaseVariants = (base) => {
     return variants;
 };
 
+// The components an RFC 9421 member covers, from its serialized Signature-Input parameters.
+const coveredComponents = (params) => {
+    const list = params.match(/^\(([^)]*)\)/);
+    return list ? [...list[1].matchAll(/"([^"]+)"/g)].map(match => match[1]) : [];
+};
+
 const verifyInstallMember = (entry, publicKey) => {
     if (entry.algorithm && entry.algorithm.toLowerCase() !== ALGORITHM_FOR_MEMBER.install) {
-        return { member: 'install', result: 'invalid', reason: `unexpected alg ${entry.algorithm}` };
+        return { member: 'install', result: 'invalid', reason: `unexpected alg ${entry.algorithm}`, code: 'unexpected_alg' };
     }
 
     const signature = Buffer.from(entry.signature, 'base64');
@@ -103,25 +109,33 @@ const verifyInstallMember = (entry, publicKey) => {
             return { member: 'install', result: 'valid' };
         }
     }
-    return { member: 'install', result: 'invalid', reason: 'signature does not match' };
+    return {
+        member: 'install',
+        result: 'invalid',
+        reason: 'signature does not match',
+        code: 'signature_mismatch',
+        details: { covered_components: coveredComponents(entry.params), signature_base: entry.base }
+    };
 };
 
 // Checks that apply to every member before its signature is checked.
 const checkParameters = (entry, nowSeconds) => {
     if (!entry.params.includes(TOKEN_COMPONENT)) {
-        return 'signature does not cover the approov token';
+        return { reason: 'signature does not cover the approov token', code: 'token_not_covered',
+            details: { covered_components: coveredComponents(entry.params) } };
     }
     if (typeof entry.created !== 'number') {
-        return 'signature has no created time';
+        return { reason: 'signature has no created time', code: 'created_missing' };
     }
+    const timing = { created: entry.created, server_time: nowSeconds, difference_seconds: entry.created - nowSeconds };
     if (entry.created > nowSeconds + CLOCK_SKEW_SECONDS) {
-        return 'signature created in the future';
+        return { reason: 'signature created in the future', code: 'signature_time', details: timing };
     }
     if (entry.created < nowSeconds - CLOCK_SKEW_SECONDS) {
-        return 'signature too old';
+        return { reason: 'signature too old', code: 'signature_time', details: timing };
     }
     if (typeof entry.expires === 'number' && entry.expires < nowSeconds - CLOCK_SKEW_SECONDS) {
-        return 'signature expired';
+        return { reason: 'signature expired', code: 'signature_time', details: { ...timing, expires: entry.expires } };
     }
     return null;
 };
@@ -158,6 +172,7 @@ const verifyHTTPSig = async (ctx, claims) => {
         return {
             valid: false,
             status: 'invalid message signature public key',
+            code: 'invalid_ipk',
             error_name: error.name,
             error_message: error.message
         };
@@ -168,7 +183,7 @@ const verifyHTTPSig = async (ctx, claims) => {
         const requestBody = ctx.request.rawBody || '';
         const digestVerified = await verifyDigestHeader(ctx.req, requestBody, true, (...args) => debug(args.map(arg => JSON.stringify(arg)).join(' ')));
         if (!digestVerified) {
-            return { valid: false, status: 'invalid digest header' };
+            return { valid: false, status: 'invalid digest header', code: 'content_digest_mismatch' };
         }
     }
 
@@ -187,13 +202,15 @@ const verifyHTTPSig = async (ctx, claims) => {
     try {
         parsedSignature = parseBoundSignature(request);
         if (parsedSignature.version !== 'rfc9421') {
-            return { valid: false, status: 'unsupported message signature format' };
+            return { valid: false, status: 'unsupported message signature format', code: 'signature_malformed' };
         }
     } catch (error) {
         debug(`Malformed message signature: ${error}`);
+        const sent = Boolean(ctx.req.headers.signature || ctx.req.headers['signature-input']);
         return {
             valid: false,
             status: 'malformed message signature',
+            code: sent ? 'signature_malformed' : 'signature_missing',
             error_name: error.name,
             error_message: error.message
         };
@@ -213,7 +230,7 @@ const verifyHTTPSig = async (ctx, claims) => {
             continue;
         }
         const problem = checkParameters(entry, nowSeconds);
-        members.push(problem ? { member: 'install', result: 'invalid', reason: problem } : verifyInstallMember(entry, publicKey));
+        members.push(problem ? { member: 'install', result: 'invalid', ...problem } : verifyInstallMember(entry, publicKey));
     }
 
     const install = members.find(result => result.member === 'install');
@@ -223,11 +240,11 @@ const verifyHTTPSig = async (ctx, claims) => {
         const status = members.some(result => result.member === 'account') ?
             'install message signature required: account signatures are not checked by this API' :
             'install message signature required';
-        return { valid: false, status, members };
+        return { valid: false, status, code: 'install_signature_required', members };
     }
     if (install.result !== 'valid') {
         const status = install.reason === 'signature does not match' ? 'invalid message signature' : `invalid message signature: ${install.reason}`;
-        return { valid: false, status, members };
+        return { valid: false, status, code: install.code, details: install.details, members };
     }
     return { valid: true, status: 'valid install message signature', members };
 };

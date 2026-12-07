@@ -68,6 +68,22 @@ The `install` signature must cover `@method`, `@target-uri` (or `@path`) and the
 
 A request without a token is rejected. If the token header holds a fetch status such as `NO_NETWORK`, or an `Approov-Status` header is sent, the status is in the response and the log.
 
+## Why a request was rejected
+
+This API is for the Approov quickstarts, so every rejection explains itself. The short `status` stays as before, because the quickstart apps show it. An `error` object is added next to it:
+
+| Field | Meaning |
+| --- | --- |
+| `stage` | The check that failed: `api_key`, `approov_token`, `message_signature` or `routing` |
+| `code` | The cause, for example `token_expired`, `token_signature_invalid` or `signature_mismatch` |
+| `reason` | The cause in words |
+| `hint` | What to check next |
+| `request_id` | The same as the `X-Request-ID` header and the request log line |
+
+Some codes add details. `token_missing` adds the fetch status the SDK reported, `token_expired` adds when the token expired, `signature_mismatch` adds the covered components and the signature base the server rebuilt, `signature_time` adds the created time and the server time, and `route_not_found` lists the supported endpoints.
+
+The response only contains data the client sent, or that the server derived from it.
+
 ## Detailed request logs for Dozzle
 
 The server writes one structured JSON record for each request. Dozzle reads these records from the container's standard output. Successful requests use level `info`, rejected requests use `warn`, and server failures use `error`.

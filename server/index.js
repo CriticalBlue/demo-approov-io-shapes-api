@@ -4,6 +4,7 @@ import dotenv from 'dotenv';
 import { assertBooleanFlags, readBooleanEnv } from './utils.js';
 import { assertApproovSecret } from './auth.js';
 import { googleAnalyticsConfiguration, logEvent, usageTracking } from './observability.js';
+import { explainRoute } from './rejections.js';
 import Koa from 'koa';
 import cors from '@koa/cors';
 import Router from '@koa/router';
@@ -66,6 +67,13 @@ app.use(async (ctx, next) => {
     ctx.body = {
       status: err.message
     }
+    // Tell the client why a request was rejected (see rejections.js). Server errors keep their details in the log.
+    if (ctx.status >= 400 && ctx.status < 500) {
+      ctx.body.error = {
+        ...(ctx.state.rejection || { stage: 'request', code: 'bad_request', reason: err.message, hint: 'Check the request.' }),
+        request_id: ctx.state.requestId
+      };
+    }
     ctx.state.error = {
       name: err.name,
       message: err.message,
@@ -87,6 +95,18 @@ app.on('error', (err, ctx) => {
     error_stack: err.stack,
     status_code: err.status || 500
   });
+});
+
+// An unknown route or a wrong method gets the same kind of explanation as a rejected request.
+app.use(async (ctx, next) => {
+  await next();
+  if ((ctx.status === 404 || ctx.status === 405) && ctx.body == null) {
+    const status = ctx.status;
+    const body = explainRoute(ctx);
+    body.error.request_id = ctx.state.requestId;
+    ctx.body = body;
+    ctx.status = status;
+  }
 });
 
 // HTTPS enforcement must run before route handlers, which terminate the
