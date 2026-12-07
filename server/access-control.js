@@ -12,7 +12,8 @@ const recordAuthCheck = (ctx, control, result, enforced = true) => {
       reason: result.status,
       enforced,
       error_name: result.error_name,
-      error_message: result.error_message
+      error_message: result.error_message,
+      approov_status: result.approov_status
     }
   ];
 };

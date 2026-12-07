@@ -60,6 +60,33 @@ describe('Approov token checks', () => {
     expect(response.body.status).toBe('invalid approov token');
   });
 
+  test('treats a fetch status in the token header as no token and reports it', async () => {
+    const response = await shapes('NO_NETWORK');
+
+    expect(response.status).toBe(400);
+    expect(response.body.status).toBe('missing approov token (approov status: no_network)');
+  });
+
+  test('treats an empty token header as no token', async () => {
+    const response = await request(server)
+      .get('/v3/shapes')
+      .set('Api-Key', apiKey)
+      .set('Approov-Token', '');
+
+    expect(response.status).toBe(400);
+    expect(response.body.status).toBe('missing approov token');
+  });
+
+  test('reports an Approov-Status header sent with no token', async () => {
+    const response = await request(server)
+      .get('/v3/shapes')
+      .set('Api-Key', apiKey)
+      .set('Approov-Status', 'poor_network');
+
+    expect(response.status).toBe(400);
+    expect(response.body.status).toBe('missing approov token (approov status: poor_network)');
+  });
+
   test('rejects a token whose exp is not a number', async () => {
     // jsonwebtoken refuses to sign a string exp, so build the HS256 token by hand
     const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
