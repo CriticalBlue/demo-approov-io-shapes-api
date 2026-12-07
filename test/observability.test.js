@@ -361,3 +361,22 @@ describe('log line size', () => {
     expect(JSON.stringify(buildUsageEvent(ctx, 5)).length).toBeLessThan(40000);
   });
 });
+
+describe('endpoint names', () => {
+  test.each([
+    ['/v5/shapes/', 'shapes', 'v5'],
+    ['/v1/hello/', 'hello', 'v1'],
+    ['/hello/', 'hello', 'health'],
+    ['/v3/shapes', 'shapes', 'v3']
+  ])('names %s as a supported endpoint, as the quickstarts call it', (path, endpoint, apiVersion) => {
+    const ctx = { ...context(), path, originalUrl: path, url: path };
+
+    expect(buildUsageEvent(ctx, 5)).toMatchObject({ endpoint, api_version: apiVersion, supported_endpoint: true });
+  });
+
+  test('keeps an unknown path unmatched', () => {
+    const ctx = { ...context(), path: '/v4/shapes/', originalUrl: '/v4/shapes/', url: '/v4/shapes/' };
+
+    expect(buildUsageEvent(ctx, 5)).toMatchObject({ endpoint: 'unmatched', supported_endpoint: false });
+  });
+});

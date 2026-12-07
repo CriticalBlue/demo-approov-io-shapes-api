@@ -168,7 +168,9 @@ const rejectionDetails = (ctx) => {
 };
 
 const buildUsageEvent = (ctx, durationMs) => {
-  const route = SUPPORTED_ENDPOINTS.get(`${ctx.method} ${ctx.path}`);
+  // The router accepts a trailing slash, and the quickstarts call /v1/shapes/ and /v1/hello/ with one.
+  const path = ctx.path.length > 1 ? ctx.path.replace(/\/+$/, '') : ctx.path;
+  const route = SUPPORTED_ENDPOINTS.get(`${ctx.method} ${path}`);
   const claims = ctx.state.approovClaims || {};
   const country = clientCountry(ctx);
   const clientIp = ctx.ip;
