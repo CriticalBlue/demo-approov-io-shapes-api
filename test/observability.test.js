@@ -319,3 +319,45 @@ describe('which requests reach Google Analytics', () => {
       .resolves.toEqual({ sent: true, status_code: 204 });
   });
 });
+
+describe('log line size', () => {
+  const oversized = 'x'.repeat(15000);
+
+  test('logs normal headers and the full token unchanged', () => {
+    const event = buildUsageEvent(context(), 5);
+
+    expect(event.approov.token).toBe('full.approov.token.value');
+    expect(event.request.headers['user-agent']).toBe('Quickstart/Test');
+    expect(event.client_ip).toBe('203.0.113.42');
+  });
+
+  test('truncates an oversized header value', () => {
+    const ctx = context();
+    ctx.headers['x-padding'] = oversized;
+
+    const value = buildUsageEvent(ctx, 5).request.headers['x-padding'];
+
+    expect(value.length).toBeLessThan(2100);
+    expect(value).toMatch(/\[truncated 12952 characters\]$/);
+  });
+
+  test('truncates an oversized Approov token', () => {
+    const ctx = context();
+    ctx.headers['approov-token'] = oversized;
+
+    const token = buildUsageEvent(ctx, 5).approov.token;
+
+    expect(token.length).toBeLessThan(4200);
+    expect(token).toMatch(/\[truncated 10904 characters\]$/);
+  });
+
+  test('keeps a request with many large headers to a bounded log line', () => {
+    const ctx = context();
+    for (let i = 0; i < 10; i += 1) {
+      ctx.headers[`x-padding-${i}`] = oversized;
+    }
+    ctx.query = { q: oversized };
+
+    expect(JSON.stringify(buildUsageEvent(ctx, 5)).length).toBeLessThan(40000);
+  });
+});

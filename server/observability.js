@@ -30,6 +30,25 @@ const safeText = (value, maximumLength = 100) => {
   return normalized ? normalized.slice(0, maximumLength) : undefined;
 };
 
+// Node accepts up to 16 KB of headers, so one request could otherwise write a log line of that size or more.
+// Real Approov tokens and signature headers are far below these limits and are logged in full.
+const MAX_LOGGED_HEADER_LENGTH = 2048;
+const MAX_LOGGED_TOKEN_LENGTH = 4096;
+
+const truncate = (value, maximumLength) => {
+  if (Array.isArray(value)) {
+    return value.map(entry => truncate(entry, maximumLength));
+  }
+  if (typeof value !== 'string' || value.length <= maximumLength) {
+    return value;
+  }
+  return `${value.slice(0, maximumLength)} [truncated ${value.length - maximumLength} characters]`;
+};
+
+const truncateValues = (object, maximumLength) => object && Object.fromEntries(
+  Object.entries(object).map(([name, value]) => [name, truncate(value, maximumLength)])
+);
+
 const redactGoogleAnalyticsSecret = (value) => {
   if (typeof value !== 'string' || !process.env.GA_API_SECRET) {
     return value;
@@ -113,7 +132,7 @@ const requestHeaders = (ctx) => {
     return undefined;
   }
 
-  const headers = { ...ctx.headers };
+  const headers = truncateValues({ ...ctx.headers }, MAX_LOGGED_HEADER_LENGTH);
   for (const name of ['api-key', 'x-api-key', 'authorization', 'cookie', 'proxy-authorization']) {
     if (headers[name]) {
       headers[name] = '[redacted]';
@@ -159,7 +178,7 @@ const buildUsageEvent = (ctx, durationMs) => {
   const logApproovToken = readBooleanEnv('LOG_APPROOV_TOKEN', true);
   const approovToken = ctx.get('Approov-Token');
   const approovDetails = logApproovToken && (approovToken || Object.keys(claims).length) ? compact({
-    token: approovToken,
+    token: truncate(approovToken, MAX_LOGGED_TOKEN_LENGTH),
     claims: logValue(claims)
   }) : undefined;
 
@@ -191,7 +210,7 @@ const buildUsageEvent = (ctx, durationMs) => {
       method: ctx.method,
       original_url: safeText(ctx.originalUrl || ctx.url, 4096),
       path: ctx.path,
-      query: logValue(ctx.query),
+      query: logValue(truncateValues(ctx.query, MAX_LOGGED_HEADER_LENGTH)),
       protocol: safeText(ctx.protocol, 20),
       host: safeText(ctx.host, 300),
       client_ip: logClientIp ? clientIp : undefined,
