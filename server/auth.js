@@ -45,6 +45,10 @@ const verifyToken = (ctx) => {
   } else {
     try {
       claims = jwt.verify(approovToken, APPROOV_SECRET, {algorithms: ['HS256']});
+      // jsonwebtoken checks exp only when the claim is there, and a token without it never expires
+      if (typeof claims?.exp !== 'number') {
+        throw new jwt.JsonWebTokenError('jwt has no numeric exp claim');
+      }
     } catch(err) {
       return {
         valid: false,
