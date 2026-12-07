@@ -16,6 +16,38 @@ const readBooleanEnv = (name, defaultValue) => {
   }
 };
 
+// Every boolean flag the server reads. They are read again on each request, so a bad value would fail every
+// request, /hello included. Check them all once at startup instead.
+const BOOLEAN_FLAGS = [
+  'ALLOW_DEBUG_TOKENS',
+  'ENABLE_DEBUG_LOGGING',
+  'ENABLE_GOOGLE_ANALYTICS',
+  'ENABLE_LOGGING',
+  'ENFORCE_APPROOV',
+  'ENFORCE_HTTPS',
+  'LOG_APPROOV_TOKEN',
+  'LOG_CLIENT_IP',
+  'LOG_REQUEST_BODY',
+  'LOG_REQUEST_HEADERS',
+  'LOG_RESPONSE_BODY',
+  'LOG_USER_AGENT',
+  'TRUST_PROXY'
+];
+
+const assertBooleanFlags = () => {
+  const problems = [];
+  for (const name of BOOLEAN_FLAGS) {
+    try {
+      readBooleanEnv(name, false);
+    } catch (error) {
+      problems.push(error.message);
+    }
+  }
+  if (problems.length) {
+    throw new Error(problems.join('; '));
+  }
+};
+
 // debugging
 
 const debug = (message) => {
@@ -32,4 +64,4 @@ const debug = (message) => {
   }));
 };
 
-export { debug, readBooleanEnv };
+export { assertBooleanFlags, debug, readBooleanEnv };

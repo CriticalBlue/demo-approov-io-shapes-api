@@ -1,7 +1,7 @@
 // shapes api server
 
 import dotenv from 'dotenv';
-import { readBooleanEnv } from './utils.js';
+import { assertBooleanFlags, readBooleanEnv } from './utils.js';
 import { assertApproovSecret } from './auth.js';
 import { googleAnalyticsConfiguration, logEvent, usageTracking } from './observability.js';
 import Koa from 'koa';
@@ -25,9 +25,11 @@ const sslify = sslifyPackage.default || sslifyPackage;
 dotenv.config({path: '.env', quiet: true});
 dotenv.config({path: '.env.default', quiet: true});
 
+assertBooleanFlags();
+
 const HTTP_PORT = process.env.HTTP_PORT || 80;
 const HTTPS_PORT = process.env.HTTPS_PORT || 443;
-const ENFORCE_HTTPS=(process.env.ENFORCE_HTTPS || 'true').toLowerCase() === 'true';
+const ENFORCE_HTTPS = readBooleanEnv('ENFORCE_HTTPS', true);
 const HTTPS_MODE=(process.env.HTTPS_MODE || 'direct').toLowerCase();
 const HTTPS_KEY=Buffer.from(process.env.HTTPS_KEY || '', 'base64');
 const HTTPS_CRT=Buffer.from(process.env.HTTPS_CRT || '', 'base64');
