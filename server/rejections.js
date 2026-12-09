@@ -126,6 +126,7 @@ const SIGNATURE_HINTS = {
     'installation key as well.',
   invalid_ipk: 'The ipk claim in the token is not an EC P-256 public key. Approov sets this claim: send the token ' +
     'exactly as the SDK returns it.',
+  body_too_large: 'This API checks Content-Digest for bodies up to max_body_bytes. Send a smaller body.',
   content_digest_mismatch: 'Content-Digest does not match the body this server received. Compare it with the ' +
     'digest of the body the app sent.'
 };

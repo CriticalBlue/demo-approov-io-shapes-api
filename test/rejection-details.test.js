@@ -180,6 +180,25 @@ describe('rejection details', () => {
       expect(error.hint).toMatch(/installation/);
     });
 
+    test('a body too large to check its Content-Digest', async () => {
+      const body = 'x'.repeat(20000);
+      const digest = `sha-256=:${crypto.createHash('sha256').update(body).digest('base64')}:`;
+      const approovToken = token({ ipk });
+      const signature = signLikeLayer(
+        { method: 'GET', targetUri: `https://${host}/v5/shapes`, headers: { 'approov-token': approovToken, 'content-digest': digest } },
+        keys,
+        { components: ['@method', '@target-uri', 'approov-token', 'content-digest'] }
+      );
+      const response = await request(server).get('/v5/shapes').set('Host', host).set('Api-Key', apiKey)
+        .set('Approov-Token', approovToken).set('Content-Digest', digest).set(signature)
+        .set('Content-Type', 'text/plain').send(body);
+
+      const error = rejection(response, 'request body over 16384 bytes, too large to check its digest',
+        'message_signature', 'body_too_large');
+      expect(error).toMatchObject({ body_bytes: 20000, max_body_bytes: 16384 });
+      expect(error.hint).toMatch(/max_body_bytes/);
+    });
+
     test('a malformed ipk claim', async () => {
       rejection(await v5Signed({ claims: { ipk: 'not-a-key' } }),
         'invalid message signature public key', 'message_signature', 'invalid_ipk');

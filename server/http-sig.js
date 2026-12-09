@@ -11,6 +11,7 @@
 
 import crypto, { createPublicKey } from 'crypto';
 import { debug } from './utils.js';
+import { MAX_BODY_BYTES, readRawBody } from './raw-body.js';
 // To add the following dependency to an ESM project, run:
 // npm install git+https://github.com/misskey-dev/node-http-message-signatures.git
 import { verifyDigestHeader, parseRequestSignature } from '@misskey-dev/node-http-message-signatures';
@@ -23,7 +24,7 @@ const REQUIRED_SIGNATURE_COMPONENT_SETS = [
 ];
 
 // Every signing layer version covers the token header, so a signature cannot be moved to another token.
-const TOKEN_COMPONENT = '"approov-token"';
+const TOKEN_COMPONENT = 'approov-token';
 
 // 3.5.x layers take `created` from the device clock, so allow for a device clock that is off by a few minutes.
 // Signatures older than this are refused even though they also carry a 15 s `expires`.
@@ -91,12 +92,6 @@ const signatureBaseVariants = (base) => {
     return variants;
 };
 
-// The components an RFC 9421 member covers, from its serialized Signature-Input parameters.
-const coveredComponents = (params) => {
-    const list = params.match(/^\(([^)]*)\)/);
-    return list ? [...list[1].matchAll(/"([^"]+)"/g)].map(match => match[1]) : [];
-};
-
 const verifyInstallMember = (entry, publicKey) => {
     if (entry.algorithm && entry.algorithm.toLowerCase() !== ALGORITHM_FOR_MEMBER.install) {
         return { member: 'install', result: 'invalid', reason: `unexpected alg ${entry.algorithm}`, code: 'unexpected_alg' };
@@ -118,9 +113,16 @@ const verifyInstallMember = (entry, publicKey) => {
     };
 };
 
+// The components an RFC 9421 member covers, from its serialized Signature-Input parameters. Only the inner list
+// counts: a parameter such as keyid="approov-token" does not cover the header.
+const coveredComponents = (params) => {
+    const list = params.match(/^\(([^)]*)\)/);
+    return list ? [...list[1].matchAll(/"([^"]+)"/g)].map(match => match[1]) : [];
+};
+
 // Checks that apply to every member before its signature is checked.
 const checkParameters = (entry, nowSeconds) => {
-    if (!entry.params.includes(TOKEN_COMPONENT)) {
+    if (!coveredComponents(entry.params).includes(TOKEN_COMPONENT)) {
         return { reason: 'signature does not cover the approov token', code: 'token_not_covered',
             details: { covered_components: coveredComponents(entry.params) } };
     }
@@ -181,7 +183,22 @@ const verifyHTTPSig = async (ctx, claims) => {
 
     // Check the digest header if it exists (pass the node request object (ctx.req), *not* the Koa request object)
     if (ctx.req.headers['content-digest'] || ctx.req.headers['digest']) {
-        const requestBody = ctx.request.rawBody || '';
+        // Routes without a body of their own leave the body unread, so read it here. Hashing an empty body instead
+        // would reject every request whose body is not empty.
+        let requestBody = ctx.request.rawBody;
+        if (requestBody === undefined) {
+            const { body, size } = await readRawBody(ctx.req);
+            if (size > MAX_BODY_BYTES) {
+                return {
+                    valid: false,
+                    status: `request body over ${MAX_BODY_BYTES} bytes, too large to check its digest`,
+                    code: 'body_too_large',
+                    details: { body_bytes: size, max_body_bytes: MAX_BODY_BYTES }
+                };
+            }
+            requestBody = body;
+            ctx.request.rawBody = body;
+        }
         const digestVerified = await verifyDigestHeader(ctx.req, requestBody, true, (...args) => debug(args.map(arg => JSON.stringify(arg)).join(' ')));
         if (!digestVerified) {
             return { valid: false, status: 'invalid digest header', code: 'content_digest_mismatch' };
