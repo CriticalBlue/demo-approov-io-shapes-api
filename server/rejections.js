@@ -12,7 +12,9 @@ const SUPPORTED_ENDPOINTS = [
   'GET /v5/hello',
   'GET /v1/shapes',
   'GET /v3/shapes',
-  'GET /v5/shapes'
+  'GET /v5/shapes',
+  'ANY /anything',
+  'ANY /anything/<path>'
 ];
 
 const compact = (value) => Object.fromEntries(Object.entries(value).filter(([, entry]) => entry !== undefined));

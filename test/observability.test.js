@@ -301,6 +301,13 @@ describe('which requests reach Google Analytics', () => {
     await expect(track(ctx)).resolves.toBe(0);
   });
 
+  test('sends nothing for /anything', async () => {
+    configureAnalytics();
+    const ctx = { ...context(), originalUrl: '/anything', url: '/anything', path: '/anything', query: {} };
+
+    await expect(track(ctx)).resolves.toBe(0);
+  });
+
   test('caps the number of events in flight', async () => {
     configureAnalytics();
     const pending = [];
@@ -372,6 +379,38 @@ describe('endpoint names', () => {
     const ctx = { ...context(), path, originalUrl: path, url: path };
 
     expect(buildUsageEvent(ctx, 5)).toMatchObject({ endpoint, api_version: apiVersion, supported_endpoint: true });
+  });
+
+  test.each(['/anything', '/anything/', '/anything/some/path'])('names %s as the anything endpoint', path => {
+    const ctx = { ...context(), method: 'POST', path, originalUrl: path, url: path };
+
+    expect(buildUsageEvent(ctx, 5)).toMatchObject({ endpoint: 'anything', api_version: 'debug', supported_endpoint: true });
+  });
+
+  test('logs the /anything request body but not the response, which repeats the request', () => {
+    const ctx = {
+      ...context(), method: 'POST', path: '/anything', originalUrl: '/anything', url: '/anything',
+      request: { rawBody: Buffer.from('{"a":1}') }, body: { method: 'POST', body: '{"a":1}' }
+    };
+    const event = buildUsageEvent(ctx, 5);
+
+    expect(event.request.body).toBe('{"a":1}');
+    expect(event.response.body).toBeUndefined();
+  });
+
+  test('logs the response body of a refused /anything request', () => {
+    const ctx = {
+      ...context(), path: '/anything', originalUrl: '/anything', url: '/anything', status: 429,
+      body: { status: 'too many requests', error: { code: 'rate_limited' } }
+    };
+
+    expect(buildUsageEvent(ctx, 5).response.body).toMatchObject({ error: { code: 'rate_limited' } });
+  });
+
+  test('keeps /anythingelse unmatched', () => {
+    const ctx = { ...context(), path: '/anythingelse', originalUrl: '/anythingelse', url: '/anythingelse' };
+
+    expect(buildUsageEvent(ctx, 5)).toMatchObject({ endpoint: 'unmatched', supported_endpoint: false });
   });
 
   test('keeps an unknown path unmatched', () => {

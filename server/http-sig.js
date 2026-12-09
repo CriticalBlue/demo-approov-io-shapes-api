@@ -162,7 +162,8 @@ const parseBoundSignature = (request) => {
 //
 // ctx: the Koa context of the request
 // claims: the verified Approov token claims
-// return: { valid, status, members } where members lists the result for each signature member
+// return: { valid, status, members } where members lists the result for each signature member. When an install
+// member was found, `signed` holds its covered components and the signature base the server rebuilt.
 const verifyHTTPSig = async (ctx, claims) => {
     debug('>>> Check HTTP message signature <<<');
 
@@ -235,6 +236,7 @@ const verifyHTTPSig = async (ctx, claims) => {
 
     const nowSeconds = Math.floor(Date.now() / 1000);
     const members = [];
+    let signed;
     for (const [label, entry] of parsedSignature.value) {
         const member = ALGORITHM_FOR_MEMBER[label] ? label :
             Object.keys(ALGORITHM_FOR_MEMBER).find(name => ALGORITHM_FOR_MEMBER[name] === entry.algorithm?.toLowerCase());
@@ -246,6 +248,8 @@ const verifyHTTPSig = async (ctx, claims) => {
             members.push({ member: label, result: 'not_checked', reason: 'unknown signature label' });
             continue;
         }
+        // The first install member decides the result, so report what that member signed.
+        signed ??= { covered_components: coveredComponents(entry.params), signature_base: entry.base };
         const problem = checkParameters(entry, nowSeconds);
         members.push(problem ? { member: 'install', result: 'invalid', ...problem } : verifyInstallMember(entry, publicKey));
     }
@@ -261,9 +265,9 @@ const verifyHTTPSig = async (ctx, claims) => {
     }
     if (install.result !== 'valid') {
         const status = install.reason === 'signature does not match' ? 'invalid message signature' : `invalid message signature: ${install.reason}`;
-        return { valid: false, status, code: install.code, details: install.details, members };
+        return { valid: false, status, code: install.code, details: install.details, members, signed };
     }
-    return { valid: true, status: 'valid install message signature', members };
+    return { valid: true, status: 'valid install message signature', members, signed };
 };
 
 export { ACCOUNT_NOT_CHECKED, hasAccountSignature, signatureRequired, verifyHTTPSig };

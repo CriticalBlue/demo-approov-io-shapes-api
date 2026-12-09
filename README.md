@@ -84,6 +84,29 @@ Some codes add details. `token_missing` adds the fetch status the SDK reported, 
 
 The response only contains data the client sent, or that the server derived from it.
 
+## See what reached the API: /anything
+
+`/anything` and `/anything/<path>` accept any method and never reject a request for an Approov reason. Use it to see what your app really sends, for example whether the message signature headers survive the network, or which check would fail on `/v5/shapes`. The API key is optional here.
+
+The response contains:
+
+- the request as the server received it: `method`, `url`, `path`, `query`, `headers`, `client_ip` and `body` (with `json` when the body is JSON, and base64 when it is not text);
+- `approov.api_key`, `approov.approov_token` and `approov.message_signature`: the result of each check, with the same `error` object a rejection carries;
+- `approov.v5_shapes`: whether `/v5/shapes` would accept a request with these checks, and the error it would return.
+
+The token claims are shown. When the token does not verify, `unverified_claims` shows what the app sent, read without the secret. The install signature is then still checked with that `ipk` claim, and `checked_with` says so. A signature result includes `covered_components` and `signature_base`, the base the server rebuilt, so it can be compared with what the app signed. Account signatures are reported as `not_checked`.
+
+```bash
+curl -s https://shapes.approov.io/anything/test?a=1 -H "Api-Key: <quickstart key>" -H "Approov-Token: <token>"
+```
+
+Limits:
+
+- Headers added by the proxies in front of the API are left out: `X-Forwarded-*`, `X-Real-Ip`, `CDN-Loop`, `True-Client-IP` and Cloudflare's `CF-Connecting-IP`, `CF-Connecting-IPv6`, `CF-IPCountry`, `CF-Ray`, `CF-Visitor`, `CF-EW-Via` and `CF-Worker`. `removed_proxy_headers` lists their names. Any other header the app sends, such as `CF-Access-Client-Id`, is echoed.
+- Bodies over 16384 bytes get `413` with the code `body_too_large`.
+- Each client IP can make 60 requests a minute (`ANYTHING_RATE_LIMIT_PER_MINUTE`). After that it gets `429` with the code `rate_limited` and a `Retry-After` header.
+- Requests are logged like any other, without the response body, which repeats the request. They are never sent to Google Analytics.
+
 ## Detailed request logs for Dozzle
 
 The server writes one structured JSON record for each request. Dozzle reads these records from the container's standard output. Successful requests use level `info`, rejected requests use `warn`, and server failures use `error`.
@@ -174,6 +197,7 @@ HubSpot is not part of the runtime integration. Its current custom-event API req
 | `API_KEY` | Demo value | API key for protected endpoints. |
 | `APPROOV_SECRET` | None, required | Base64 secret for Approov token validation. Must decode to at least 32 bytes, or the server does not start. |
 | `ENFORCE_APPROOV` | `true` | Reject invalid Approov tokens. |
+| `ANYTHING_RATE_LIMIT_PER_MINUTE` | `60` | Requests to `/anything` allowed per client IP each minute. |
 | `ALLOW_DEBUG_TOKENS` | `false` | Accept JSON claim objects for local tests. |
 | `ENABLE_LOGGING` | `true` | Write structured request logs. |
 | `ENABLE_DEBUG_LOGGING` | `false` | Write extra debug logs. |

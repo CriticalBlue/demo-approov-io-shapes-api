@@ -14,6 +14,7 @@ import https from 'https';
 import v1Router from './v1-routes.js';
 import v3Router from './v3-routes.js';
 import v5Router from './v5-routes.js';
+import anythingRouter, { assertAnythingRateLimit } from './anything.js';
 
 // koa-sslify is CommonJS, so Node exposes its default export differently
 // across supported package versions.
@@ -27,6 +28,7 @@ dotenv.config({path: '.env', quiet: true});
 dotenv.config({path: '.env.default', quiet: true});
 
 assertBooleanFlags();
+assertAnythingRateLimit();
 
 const HTTP_PORT = process.env.HTTP_PORT || 80;
 const HTTPS_PORT = process.env.HTTPS_PORT || 443;
@@ -142,6 +144,10 @@ app.use(v3Router.allowedMethods());
 
 app.use(v5Router.routes());
 app.use(v5Router.allowedMethods());
+
+// echo the request and the result of every Approov check, without rejecting it (see anything.js)
+
+app.use(anythingRouter.routes());
 
 // start service
 
