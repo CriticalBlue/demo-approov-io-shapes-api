@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Approov Shapes API</title>
+  <meta name="description" content="The demo API behind the Approov quickstarts, and the list of every quickstart.">
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/assets/site.css">
+</head>
+<body>
+
+<header class="top">
+  <a class="brand" href="/">
+    <svg class="brand-mark" viewBox="0 0 48 16" aria-hidden="true">
+      <circle cx="7" cy="8" r="6" class="f-yellow"/>
+      <rect x="17" y="2" width="12" height="12" rx="2.5" class="f-red"/>
+      <path d="M40 2 L46.5 14 H33.5 Z" class="f-blue"/>
+    </svg>
+    <span>Approov <b>Shapes API</b></span>
+  </a>
+  <nav>
+    <a href="#how">How it works</a>
+    <a href="#endpoints">Endpoints</a>
+    <a href="#quickstarts">Quickstarts</a>
+    <a href="https://approov.io" class="nav-out">approov.io</a>
+  </nav>
+</header>
+
+<main>
+
+<section class="hero">
+  <div class="confetti" aria-hidden="true">
+    <span class="s circle c-yellow"></span>
+    <span class="s square c-red"></span>
+    <span class="s triangle c-blue"></span>
+    <span class="s rect c-green"></span>
+    <span class="s ring c-blue"></span>
+    <span class="s triangle c-yellow"></span>
+    <span class="s circle c-green"></span>
+    <span class="s square c-blue"></span>
+  </div>
+
+  <div class="hero-copy">
+    <p class="eyebrow"><span class="dot"></span>shapes.approov.io</p>
+    <h1>A small API that only gives shapes to <em>genuine</em> apps.</h1>
+    <p class="lead">This server is the demo backend for the Approov quickstarts. The sample Shapes app calls it to show what Approov does. A real, unmodified app gets a shape. A script, a tampered app or a missing token gets turned away.</p>
+    <div class="cta">
+      <a class="btn btn-dark" href="#quickstarts">Browse the quickstarts</a>
+      <a class="btn" href="https://approov.io/docs/latest/approov-usage-documentation/">Read the docs</a>
+    </div>
+  </div>
+
+  <div class="phones">
+    <figure class="phone phone-back">
+      <div class="screen"><img src="/assets/app-rejected.webp" width="540" height="960" alt="The Shapes app showing a confused face and HTTP status code 400"></div>
+    </figure>
+    <figure class="phone phone-front">
+      <div class="screen"><img src="/assets/app-shape.webp" width="540" height="960" alt="The Shapes app showing a red square and HTTP status code 200"></div>
+    </figure>
+    <p class="phone-legend">
+      <span><span class="tag tag-good">200</span> Genuine app gets a shape</span>
+      <span><span class="tag tag-bad">400</span> No valid Approov token</span>
+    </p>
+  </div>
+</section>
+
+<section id="how" class="band">
+  <div class="section-head">
+    <h2>How the demo works</h2>
+    <p>Each quickstart walks through the same four steps in the Shapes app. Each step calls a different endpoint on this server.</p>
+  </div>
+  <ol class="steps">
+    <li>
+      <svg class="step-icon" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="16" class="f-yellow"/></svg>
+      <h3>Say hello</h3>
+      <p><code>/v1/hello</code> needs nothing. It only checks that the app can reach the server.</p>
+    </li>
+    <li>
+      <svg class="step-icon" viewBox="0 0 40 40" aria-hidden="true"><rect x="5" y="5" width="30" height="30" rx="6" class="f-red"/></svg>
+      <h3>Get a shape with an API key</h3>
+      <p><code>/v1/shapes</code> needs only the API key. Anyone who pulls the key out of the app can call it too.</p>
+    </li>
+    <li>
+      <svg class="step-icon" viewBox="0 0 40 40" aria-hidden="true"><path d="M20 4 L37 35 H3 Z" class="f-blue"/></svg>
+      <h3>Add Approov</h3>
+      <p><code>/v3/shapes</code> also needs an Approov token. Approov gives a valid token only to the real app on a device that passes its checks.</p>
+    </li>
+    <li>
+      <svg class="step-icon" viewBox="0 0 40 40" aria-hidden="true"><rect x="2" y="10" width="36" height="20" rx="4" class="f-green"/></svg>
+      <h3>Sign each request</h3>
+      <p><code>/v5/shapes</code> also checks a message signature, made with a key that belongs to one app install.</p>
+    </li>
+  </ol>
+</section>
+
+<section id="endpoints">
+  <div class="section-head">
+    <h2>Endpoints</h2>
+    <p>All endpoints use <code>GET</code>, except <code>/anything</code>, which takes any method. Every rejection says which check failed and what to check next.</p>
+  </div>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Endpoint</th><th>Needs</th><th>Returns</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><code>/hello</code></td><td>Nothing</td><td>The text <code>Hello, World!</code></td></tr>
+        <tr><td><code>/v1/hello</code> <code>/v3/hello</code> <code>/v5/hello</code></td><td>Nothing</td><td>A JSON greeting</td></tr>
+        <tr><td><code>/v1/shapes</code></td><td><span class="need">API key</span></td><td>A random shape</td></tr>
+        <tr><td><code>/v3/shapes</code></td><td><span class="need">API key</span> <span class="need need-approov">Approov token</span></td><td>A random shape</td></tr>
+        <tr><td><code>/v5/shapes</code></td><td><span class="need">API key</span> <span class="need need-approov">Approov token</span> <span class="need need-sig">Install signature</span></td><td>A random shape, and what was signed</td></tr>
+        <tr><td><code>/anything</code></td><td>Nothing</td><td>Your request as the server saw it, and the result of every check. It never rejects. 60 requests a minute per IP.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="try">
+    <pre><code><span class="prompt">$</span> curl https://shapes.approov.io/v1/hello
+{"text":"Hello, World!","status":"Hello, World!"}</code></pre>
+    <ul class="shape-list" aria-label="The four shapes the API returns">
+      <li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" class="f-yellow"/></svg>Circle</li>
+      <li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="6" width="22" height="12" rx="2.5" class="f-green"/></svg>Rectangle</li>
+      <li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="4" class="f-red"/></svg>Square</li>
+      <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 L23 21 H1 Z" class="f-blue"/></svg>Triangle</li>
+    </ul>
+  </div>
+</section>
+
+<section id="quickstarts" class="band">
+  <div class="section-head">
+    <h2>Quickstarts</h2>
+    <p>Each quickstart adds Approov to one platform, step by step. The app quickstarts use the Shapes app and this server. The backend and gateway quickstarts show how to check Approov tokens on your own API.</p>
+  </div>
+
+  <div class="group">
+    <h3><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" class="f-green"/></svg>Android <span class="count">7</span></h3>
+    <ul class="cards">
+      <li><a href="https://github.com/approov/quickstart-android-kotlin-okhttp"><b>Kotlin</b> OkHttp</a></li>
+      <li><a href="https://github.com/approov/quickstart-android-kotlin-retrofit"><b>Kotlin</b> Retrofit</a></li>
+      <li><a href="https://github.com/approov/quickstart-android-java-okhttp"><b>Java</b> OkHttp</a></li>
+      <li><a href="https://github.com/approov/quickstart-android-java-retrofit"><b>Java</b> Retrofit</a></li>
+      <li><a href="https://github.com/approov/quickstart-android-java-volley"><b>Java</b> Volley</a></li>
+      <li><a href="https://github.com/approov/quickstart-android-java-httpsurlconn"><b>Java</b> HttpsURLConnection</a></li>
+      <li><a href="https://github.com/approov/quickstart-android-java-grpc"><b>Java</b> gRPC</a></li>
+    </ul>
+  </div>
+
+  <div class="group">
+    <h3><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="4" class="f-blue"/></svg>iOS <span class="count">6</span></h3>
+    <ul class="cards">
+      <li><a href="https://github.com/approov/quickstart-ios-swift-urlsession"><b>Swift</b> URLSession</a></li>
+      <li><a href="https://github.com/approov/quickstart-ios-swift-alamofire"><b>Swift</b> Alamofire</a></li>
+      <li><a href="https://github.com/approov/quickstart-ios-swift-moya"><b>Swift</b> Moya</a></li>
+      <li><a href="https://github.com/approov/quickstart-ios-swift-asynchttpclient"><b>Swift</b> AsyncHTTPClient</a></li>
+      <li><a href="https://github.com/approov/quickstart-ios-swift-grpc"><b>Swift</b> gRPC</a></li>
+      <li><a href="https://github.com/approov/quickstart-ios-objectivec-nsurlsession"><b>Objective-C</b> NSURLSession</a></li>
+    </ul>
+  </div>
+
+  <div class="group">
+    <h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 L23 21 H1 Z" class="f-red"/></svg>Cross-platform <span class="count">13</span></h3>
+    <ul class="cards">
+      <li><a href="https://github.com/approov/quickstart-react-native"><b>React Native</b></a></li>
+      <li><a href="https://github.com/approov/quickstart-flutter-httpclient"><b>Flutter</b> HttpClient</a></li>
+      <li><a href="https://github.com/approov/quickstart-flutter-graphql"><b>Flutter</b> GraphQL</a></li>
+      <li><a href="https://github.com/approov/quickstart-flutter-elixir-phoenix-channels"><b>Flutter</b> Phoenix Channels</a></li>
+      <li><a href="https://github.com/approov/quickstart-kmm-ktor"><b>Kotlin Multiplatform</b> Ktor</a></li>
+      <li><a href="https://github.com/approov/quickstart-maui-httpclient"><b>.NET MAUI</b> HttpClient</a></li>
+      <li><a href="https://github.com/approov/quickstart-maui-refit"><b>.NET MAUI</b> Refit</a></li>
+      <li><a href="https://github.com/approov/quickstart-xamarin-refit"><b>Xamarin</b> Refit</a></li>
+      <li><a href="https://github.com/approov/quickstart-cordova-advancedhttp"><b>Cordova</b> Advanced HTTP</a></li>
+      <li><a href="https://github.com/approov/quickstart-ionic-advancedhttp"><b>Ionic</b> Advanced HTTP</a></li>
+      <li><a href="https://github.com/approov/quickstart-ionic-angular-http"><b>Ionic</b> Angular HTTP</a></li>
+      <li><a href="https://github.com/approov/quickstart-nativescript"><b>NativeScript</b></a></li>
+      <li><a href="https://github.com/approov/quickstart-mendix-react-native"><b>Mendix</b> React Native</a></li>
+    </ul>
+  </div>
+
+  <div class="group">
+    <h3><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="6" width="22" height="12" rx="2.5" class="f-yellow"/></svg>Web apps <span class="count">3</span></h3>
+    <ul class="cards">
+      <li><a href="https://github.com/approov/web-quickstart-fingerprintjs-javascript"><b>JavaScript</b> FingerprintJS</a></li>
+      <li><a href="https://github.com/approov/web-quickstart-google-recaptcha-v3-javascript"><b>JavaScript</b> reCAPTCHA v3</a></li>
+      <li><a href="https://github.com/approov/web-quickstart-hcaptcha-javascript"><b>JavaScript</b> hCaptcha</a></li>
+    </ul>
+  </div>
+
+  <div class="group">
+    <h3><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke-width="4" class="s-blue"/></svg>Backend token check <span class="count">21</span></h3>
+    <ul class="cards">
+      <li><a href="https://github.com/approov/quickstart-nodejs-token-check"><b>Node.js</b></a></li>
+      <li><a href="https://github.com/approov/quickstart-nodejs-express-token-check"><b>Node.js</b> Express</a></li>
+      <li><a href="https://github.com/approov/quickstart-nodejs-koa-token-check"><b>Node.js</b> Koa</a></li>
+      <li><a href="https://github.com/approov/quickstart-nodejs-koa_shapes-api"><b>Node.js</b> Koa Shapes API</a></li>
+      <li><a href="https://github.com/approov/quickstart-nodejs-nestjs-token-check"><b>Node.js</b> NestJS</a></li>
+      <li><a href="https://github.com/approov/quickstart-nodejs-grpc-token-check"><b>Node.js</b> gRPC</a></li>
+      <li><a href="https://github.com/approov/quickstart-python-token-check"><b>Python</b></a></li>
+      <li><a href="https://github.com/approov/quickstart-python-flask-token-check"><b>Python</b> Flask</a></li>
+      <li><a href="https://github.com/approov/quickstart-python-django-token-check"><b>Python</b> Django</a></li>
+      <li><a href="https://github.com/approov/quickstart-python-fastapi-token-check"><b>Python</b> FastAPI</a></li>
+      <li><a href="https://github.com/approov/quickstart-golang-token-check"><b>Go</b></a></li>
+      <li><a href="https://github.com/approov/quickstart-java-spring-token-check"><b>Java</b> Spring</a></li>
+      <li><a href="https://github.com/approov/quickstart-asp.net-token-check"><b>C#</b> ASP.NET Core</a></li>
+      <li><a href="https://github.com/approov/quickstart-php-token-check"><b>PHP</b></a></li>
+      <li><a href="https://github.com/approov/quickstart-php-laravel-token-check"><b>PHP</b> Laravel</a></li>
+      <li><a href="https://github.com/approov/quickstart-ruby-token-check"><b>Ruby</b></a></li>
+      <li><a href="https://github.com/approov/quickstart-ruby-on-rails-token-check"><b>Ruby</b> on Rails</a></li>
+      <li><a href="https://github.com/approov/quickstart-swift-vapor-token-check"><b>Swift</b> Vapor</a></li>
+      <li><a href="https://github.com/approov/quickstart-elixir-phoenix-guardian-token-check"><b>Elixir</b> Phoenix Guardian</a></li>
+      <li><a href="https://github.com/approov/quickstart-elixir-phoenix-absinthe-graphql-token-check"><b>Elixir</b> Phoenix GraphQL</a></li>
+      <li><a href="https://github.com/approov/quickstart-elixir-phoenix-channels-token-check"><b>Elixir</b> Phoenix Channels</a></li>
+    </ul>
+  </div>
+
+  <div class="group">
+    <h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1 L23 12 L12 23 L1 12 Z" class="f-green"/></svg>API gateways and edge <span class="count">8</span></h3>
+    <ul class="cards">
+      <li><a href="https://github.com/approov/quickstart-aws-api-gateway-v2"><b>AWS</b> API Gateway v2</a></li>
+      <li><a href="https://github.com/approov/quickstart-google-cloud-api-gateway_cloud-run"><b>Google Cloud</b> API Gateway</a></li>
+      <li><a href="https://github.com/approov/quickstart-azure-api-management"><b>Azure</b> API Management</a></li>
+      <li><a href="https://github.com/approov/quickstart-cloudflare_approov-worker"><b>Cloudflare</b> Worker</a></li>
+      <li><a href="https://github.com/approov/quickstart-kong_approov-plugin"><b>Kong</b> plugin</a></li>
+      <li><a href="https://github.com/approov/quickstart-nginx-plus_approov-dynamic-module"><b>NGINX Plus</b> module</a></li>
+      <li><a href="https://github.com/approov/quickstart-mulesoft-api-gateway"><b>MuleSoft</b> API Gateway</a></li>
+      <li><a href="https://github.com/approov/quickstart-tyk-api-gateway-token-check"><b>Tyk</b> API Gateway</a></li>
+    </ul>
+  </div>
+</section>
+
+</main>
+
+<footer class="foot">
+  <p>This is a demo API for the quickstarts. Do not send production traffic to it. <code>shapes.approov.io</code> and <code>shapes.demo.approov.io</code> serve the same API.</p>
+  <nav>
+    <a href="https://approov.io">approov.io</a>
+    <a href="https://approov.io/docs/latest/approov-usage-documentation/">Documentation</a>
+    <a href="https://github.com/approov">GitHub</a>
+  </nav>
+</footer>
+
+</body>
+</html>

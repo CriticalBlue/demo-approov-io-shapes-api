@@ -15,5 +15,6 @@ COPY --chown=node:node package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 
 COPY --chown=node:node server ./server
+COPY --chown=node:node public ./public
 
 CMD [ "node", "server/index.js" ]

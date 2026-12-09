@@ -15,6 +15,7 @@ import v1Router from './v1-routes.js';
 import v3Router from './v3-routes.js';
 import v5Router from './v5-routes.js';
 import anythingRouter, { assertAnythingRateLimit } from './anything.js';
+import landingRouter from './landing.js';
 
 // koa-sslify is CommonJS, so Node exposes its default export differently
 // across supported package versions.
@@ -129,6 +130,11 @@ router.get('/hello', async ctx => {
 
 app.use(router.routes());
 app.use(router.allowedMethods());
+
+// the landing page at /, which explains the API and lists the quickstarts (see landing.js)
+
+app.use(landingRouter.routes());
+app.use(landingRouter.allowedMethods());
 
 // handle v1 API key protected routes
 

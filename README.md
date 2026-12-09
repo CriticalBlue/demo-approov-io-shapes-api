@@ -9,6 +9,7 @@ This server supports the Approov mobile quickstarts. It exposes these `GET` endp
 | `GET /v1/shapes` | API key | Return a random shape. |
 | `GET /v3/shapes` | API key and Approov token | Return a random shape. |
 | `GET /v5/shapes` | API key, Approov token, and conditional message signature | Return a random shape. |
+| `GET /` | Public | A page that explains the API and links every quickstart. Its files are in [`public`](public). |
 
 All other paths return `404`. The [OpenAPI file](docs/shapes-openapi.yaml) defines the public interface.
 
