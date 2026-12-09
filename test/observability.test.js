@@ -13,6 +13,8 @@ const trackedEnvironmentVariables = [
   'GA_API_SECRET',
   'GA_HOST',
   'GA_MEASUREMENT_ID',
+  'GA_SEND_CLIENT_IP',
+  'API_KEY',
   'LOG_APPROOV_TOKEN',
   'LOG_CLIENT_IP',
   'LOG_REQUEST_BODY',
@@ -218,6 +220,7 @@ test('writes a correlated structured log when Google Analytics delivery fails', 
   process.env.GA_MEASUREMENT_ID = 'G-ABC123';
   process.env.GA_API_SECRET = 'analytics-secret';
   process.env.TRACKING_HASH_SALT = 'a-secret-pepper-that-is-long-enough';
+  process.env.API_KEY = 'must-not-be-logged';
   const fetchSpy = jest.spyOn(globalThis, 'fetch').mockRejectedValue(
     new Error('network unavailable for api_secret=analytics-secret')
   );
@@ -262,50 +265,93 @@ test('does not call GA when analytics is disabled', async () => {
 });
 
 describe('which requests reach Google Analytics', () => {
+  // context() sends this API key.
   const configureAnalytics = () => {
     process.env.ENABLE_GOOGLE_ANALYTICS = 'true';
     process.env.GA_MEASUREMENT_ID = 'G-ABC123';
     process.env.GA_API_SECRET = 'analytics-secret';
     process.env.TRACKING_HASH_SALT = 'a-secret-pepper-that-is-long-enough';
     process.env.ENABLE_LOGGING = 'false';
+    process.env.API_KEY = 'must-not-be-logged';
   };
 
+  // Runs the request through the tracking middleware and returns the GA payloads it sent.
   const track = async ctx => {
     const fetchSpy = jest.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true, status: 204 });
     try {
       await usageTracking()(ctx, async () => {});
       await new Promise(resolve => setImmediate(resolve));
-      return fetchSpy.mock.calls.length;
+      return fetchSpy.mock.calls.map(([, init]) => JSON.parse(init.body));
     } finally {
       fetchSpy.mockRestore();
     }
   };
 
-  test('sends an event for a successful shapes request', async () => {
-    configureAnalytics();
+  const at = (path, extra = {}) => ({ ...context(), originalUrl: path, url: path, path, query: {}, ...extra });
 
-    await expect(track(context())).resolves.toBe(1);
+  test('sends an event for a successful shapes request, with the client IP for location', async () => {
+    configureAnalytics();
+    const [payload] = await track(context());
+
+    expect(payload.ip_override).toBe('203.0.113.42');
+    expect(payload.events[0].params).toMatchObject({ endpoint: 'shapes', outcome: 'success' });
+    expect(payload.events[0].params.rejection_code).toBeUndefined();
+    expect(JSON.stringify(payload.events[0].params)).not.toContain('203.0.113.42');
   });
 
-  test('sends nothing for a rejected request', async () => {
+  test('sends a rejected request with the correct API key, with the rejection stage and code', async () => {
     configureAnalytics();
-    const ctx = { ...context(), status: 400, body: { status: 'invalid approov token' } };
+    const ctx = {
+      ...context(),
+      status: 400,
+      body: { status: 'invalid approov token', error: { stage: 'approov_token', code: 'token_expired' } },
+      state: { ...context().state, rejectionStage: 'approov_token', auth_failure: 'invalid approov token' }
+    };
+    const [payload] = await track(ctx);
 
-    await expect(track(ctx)).resolves.toBe(0);
+    expect(payload.events[0].params).toMatchObject({
+      outcome: 'rejected',
+      status_code: 400,
+      rejection_stage: 'approov_token',
+      rejection_code: 'token_expired'
+    });
   });
 
-  test('sends nothing for the public hello endpoint', async () => {
+  test('sends any endpoint called with the correct API key, an unknown one included', async () => {
     configureAnalytics();
-    const ctx = { ...context(), originalUrl: '/hello', url: '/hello', path: '/hello', query: {}, body: 'Hello, World!' };
+    const unknown = at('/v1/forms', { status: 404, body: { status: 'route not found', error: { code: 'route_not_found' } } });
 
-    await expect(track(ctx)).resolves.toBe(0);
+    await expect(track(at('/v1/hello'))).resolves.toHaveLength(1);
+    await expect(track(at('/anything'))).resolves.toHaveLength(1);
+    const [payload] = await track(unknown);
+    expect(payload.events[0].params).toMatchObject({ endpoint: 'unmatched', rejection_stage: 'routing', rejection_code: 'route_not_found' });
   });
 
-  test('sends nothing for /anything', async () => {
+  test('sends nothing without the correct API key', async () => {
     configureAnalytics();
-    const ctx = { ...context(), originalUrl: '/anything', url: '/anything', path: '/anything', query: {} };
+    const headers = { ...context().headers, 'api-key': 'wrong' };
+    const wrongKey = { ...context(), headers, get: name => headers[name.toLowerCase()] || '' };
+    const noKeyHeaders = { ...context().headers };
+    delete noKeyHeaders['api-key'];
+    const noKey = { ...at('/hello'), headers: noKeyHeaders, get: name => noKeyHeaders[name.toLowerCase()] || '' };
 
-    await expect(track(ctx)).resolves.toBe(0);
+    await expect(track(wrongKey)).resolves.toHaveLength(0);
+    await expect(track(noKey)).resolves.toHaveLength(0);
+  });
+
+  test('sends an IPv4-mapped client IP as IPv4', async () => {
+    configureAnalytics();
+    const [payload] = await track({ ...context(), ip: '::ffff:198.51.100.7' });
+
+    expect(payload.ip_override).toBe('198.51.100.7');
+  });
+
+  test('leaves the client IP out when GA_SEND_CLIENT_IP is false', async () => {
+    configureAnalytics();
+    process.env.GA_SEND_CLIENT_IP = 'false';
+    const [payload] = await track(context());
+
+    expect(payload.ip_override).toBeUndefined();
   });
 
   test('caps the number of events in flight', async () => {
