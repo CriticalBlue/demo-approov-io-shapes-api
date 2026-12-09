@@ -14,6 +14,7 @@ import https from 'https';
 import v1Router from './v1-routes.js';
 import v3Router from './v3-routes.js';
 import v5Router from './v5-routes.js';
+import anythingRouter from './anything.js';
 
 // koa-sslify is CommonJS, so Node exposes its default export differently
 // across supported package versions.
@@ -142,6 +143,10 @@ app.use(v3Router.allowedMethods());
 
 app.use(v5Router.routes());
 app.use(v5Router.allowedMethods());
+
+// echo the request and the result of every Approov check, without rejecting it (see anything.js)
+
+app.use(anythingRouter.routes());
 
 // start service
 

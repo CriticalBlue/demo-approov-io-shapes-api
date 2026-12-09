@@ -12,6 +12,9 @@ const SUPPORTED_ENDPOINTS = new Map([
   ['GET /v3/shapes', { endpoint: 'shapes', api_version: 'v3' }],
   ['GET /v5/shapes', { endpoint: 'shapes', api_version: 'v5' }]
 ]);
+// /anything takes any method and path. It is logged like other endpoints but never sent to Google Analytics, which
+// counts successful shapes requests only.
+const ANYTHING_ENDPOINT = { endpoint: 'anything', api_version: 'debug' };
 const GA_HOSTS = new Set(['www.google-analytics.com', 'region1.google-analytics.com']);
 // Each send waits up to 1.5 s. Past this many in flight, new events are dropped rather than queued.
 const MAX_GA_SENDS_IN_FLIGHT = 20;
@@ -170,7 +173,8 @@ const rejectionDetails = (ctx) => {
 const buildUsageEvent = (ctx, durationMs) => {
   // The router accepts a trailing slash, and the quickstarts call /v1/shapes/ and /v1/hello/ with one.
   const path = ctx.path.length > 1 ? ctx.path.replace(/\/+$/, '') : ctx.path;
-  const route = SUPPORTED_ENDPOINTS.get(`${ctx.method} ${path}`);
+  const route = SUPPORTED_ENDPOINTS.get(`${ctx.method} ${path}`) ||
+    (path === '/anything' || path.startsWith('/anything/') ? ANYTHING_ENDPOINT : undefined);
   const claims = ctx.state.approovClaims || {};
   const country = clientCountry(ctx);
   const clientIp = ctx.ip;
@@ -227,7 +231,9 @@ const buildUsageEvent = (ctx, durationMs) => {
       status_code: ctx.status,
       message: safeText(ctx.message, 300),
       headers: responseHeaders(ctx),
-      body: readBooleanEnv('LOG_RESPONSE_BODY', true) ? logValue(ctx.body) : undefined
+      // A successful /anything response repeats the request, which is already logged above.
+      body: readBooleanEnv('LOG_RESPONSE_BODY', true) && !(route === ANYTHING_ENDPOINT && ctx.status < 400) ?
+        logValue(ctx.body) : undefined
     })
   });
 };
