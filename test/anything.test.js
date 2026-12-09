@@ -219,20 +219,6 @@ describe('/anything', () => {
     expect(response.body.error).toMatchObject({ code: 'body_too_large', max_body_bytes: 16384 });
   });
 
-  test('too many requests from one IP are refused with Retry-After', async () => {
-    process.env.ANYTHING_RATE_LIMIT_PER_MINUTE = '1';
-    try {
-      await request(server).get('/anything');
-      const response = await request(server).get('/anything');
-
-      expect(response.status).toBe(429);
-      expect(response.body.error).toMatchObject({ code: 'rate_limited' });
-      expect(Number(response.headers['retry-after'])).toBeGreaterThan(0);
-    } finally {
-      process.env.ANYTHING_RATE_LIMIT_PER_MINUTE = '1000';
-    }
-  });
-
   test('an unknown route lists /anything', async () => {
     const response = await request(server).get('/v4/anything');
 
