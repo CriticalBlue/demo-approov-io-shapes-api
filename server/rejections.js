@@ -5,8 +5,6 @@
 // `hint` on what to check next, and the `request_id` of the log line. It only returns data the client sent, or that
 // the server derived from it, never a secret.
 
-const ADD_DOMAIN = 'approov api -add shapes.approov.io';
-
 const SUPPORTED_ENDPOINTS = [
   'GET /hello',
   'GET /v1/hello',
@@ -37,16 +35,20 @@ const explainApiKey = (result) => {
   };
 };
 
-// Hints for the token fetch status the SDK reports when it could not get a token.
+// Hints for the token fetch status the SDK reported. The service layers send it only when the app turns it on, and
+// never for a host that is not added to Approov, so these cover the statuses that can arrive.
 const FETCH_STATUS_HINTS = {
   no_network: 'The SDK could not reach Approov. Check the device network and retry.',
   poor_network: 'The SDK could not reach Approov. Check the device network and retry.',
   untrusted_network: 'The SDK did not trust the network connection to Approov, for example because a proxy intercepts TLS.',
   mitm_detected: 'The SDK did not trust the network connection to Approov, for example because a proxy intercepts TLS.',
-  no_approov_service: 'The SDK could not reach the Approov service. Retry later.',
-  unknown_url: `Approov did not add a token because this host is not added to your account. Run: ${ADD_DOMAIN}`,
-  unprotected_url: `Approov did not add a token because this host is not protected on your account. Run: ${ADD_DOMAIN}`
+  no_approov_service: 'The SDK could not reach the Approov service. Retry later.'
 };
+
+// Without a fetch status the server cannot know why the token is missing: the request may not have gone through an
+// Approov service layer at all. Say so instead of guessing.
+const NO_STATUS_HINT = 'This API cannot tell why the token is missing. Approov service layers do not send the token ' +
+  'fetch status by default. To see it here, call setUseApproovStatusIfNoToken(true) in the app.';
 
 const explainToken = (result) => {
   if (result.status === 'approov secret not configured') {
@@ -59,9 +61,9 @@ const explainToken = (result) => {
       code: 'token_missing',
       reason: result.approov_status ? `no token: the SDK reported ${result.approov_status}` : 'the request has no Approov-Token header',
       approov_status: result.approov_status,
-      hint: FETCH_STATUS_HINTS[result.approov_status] ||
-        `Check that the app initialises Approov with your account's config string, and that shapes.approov.io is ` +
-        `added to your account. Run: ${ADD_DOMAIN}`
+      hint: result.approov_status ?
+        FETCH_STATUS_HINTS[result.approov_status] || `The SDK did not get a token and reported ${result.approov_status}.` :
+        NO_STATUS_HINT
     });
   }
 

@@ -80,7 +80,7 @@ This API is for the Approov quickstarts, so every rejection explains itself. The
 | `hint` | What to check next |
 | `request_id` | The same as the `X-Request-ID` header and the request log line |
 
-Some codes add details. `token_missing` adds the fetch status the SDK reported, `token_expired` adds when the token expired, `signature_mismatch` adds the covered components and the signature base the server rebuilt, `signature_time` adds the created time and the server time, and `route_not_found` lists the supported endpoints.
+Some codes add details. `token_missing` adds the fetch status the SDK reported, if the app sends it (service layers do so only after `setUseApproovStatusIfNoToken(true)`), `token_expired` adds when the token expired, `signature_mismatch` adds the covered components and the signature base the server rebuilt, `signature_time` adds the created time and the server time, and `route_not_found` lists the supported endpoints.
 
 The response only contains data the client sent, or that the server derived from it.
 

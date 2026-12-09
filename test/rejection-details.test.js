@@ -88,7 +88,10 @@ describe('rejection details', () => {
     test('missing', async () => {
       const error = rejection(await v3({ 'Api-Key': apiKey }), 'missing approov token', 'approov_token', 'token_missing');
 
-      expect(error.hint).toMatch(/approov api -add shapes\.approov\.io/);
+      expect(error.reason).toBe('the request has no Approov-Token header');
+      expect(error.approov_status).toBeUndefined();
+      expect(error.hint).toMatch(/cannot tell why/);
+      expect(error.hint).toMatch(/setUseApproovStatusIfNoToken/);
     });
 
     test('missing, with the fetch status the SDK reported', async () => {
@@ -99,11 +102,12 @@ describe('rejection details', () => {
       expect(error.hint).toMatch(/network/);
     });
 
-    test('missing because the host is not added to the account', async () => {
-      const error = rejection(await v3({ 'Api-Key': apiKey, 'Approov-Status': 'unknown_url' }),
-        'missing approov token (approov status: unknown_url)', 'approov_token', 'token_missing');
+    test('missing, with a fetch status that has no specific hint, repeats the status and guesses nothing', async () => {
+      const error = rejection(await v3({ 'Api-Key': apiKey, 'Approov-Status': 'internal_error' }),
+        'missing approov token (approov status: internal_error)', 'approov_token', 'token_missing');
 
-      expect(error.hint).toMatch(/approov api -add shapes\.approov\.io/);
+      expect(error.approov_status).toBe('internal_error');
+      expect(error.hint).toBe('The SDK did not get a token and reported internal_error.');
     });
 
     test('expired', async () => {
