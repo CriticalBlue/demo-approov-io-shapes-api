@@ -11,9 +11,9 @@ import { verifyApiKey } from './api-key.js';
 import { verifyToken } from './auth.js';
 import { hasAccountSignature, signatureRequired, verifyHTTPSig } from './http-sig.js';
 import { explainApiKey, explainSignature, explainToken } from './rejections.js';
+import { MAX_BODY_BYTES, readRawBody } from './raw-body.js';
 import { readBooleanEnv } from './utils.js';
 
-const MAX_BODY_BYTES = 16 * 1024;
 const DEFAULT_RATE_LIMIT_PER_MINUTE = 60;
 
 // Headers that the proxies in front of this server add: the reverse proxy sets X-Forwarded-* and X-Real-Ip, and
@@ -83,21 +83,6 @@ const tooLarge = (ctx, size) => {
   };
   ctx.throw(413, 'request body too large');
 };
-
-// Reads the body without a body parser, so the bytes are exactly the ones the client sent. Bytes past the limit are
-// read and dropped, so the response can still be sent.
-const readBody = (req) => new Promise((resolve, reject) => {
-  const chunks = [];
-  let size = 0;
-  req.on('data', chunk => {
-    size += chunk.length;
-    if (size <= MAX_BODY_BYTES) {
-      chunks.push(chunk);
-    }
-  });
-  req.on('end', () => resolve({ body: Buffer.concat(chunks), size }));
-  req.on('error', reject);
-});
 
 const describeBody = (ctx, body) => {
   if (body.length === 0) {
@@ -220,7 +205,7 @@ const anything = async (ctx) => {
   if (declaredLength > MAX_BODY_BYTES) {
     tooLarge(ctx, declaredLength);
   }
-  const { body, size } = await readBody(ctx.req);
+  const { body, size } = await readRawBody(ctx.req);
   if (size > MAX_BODY_BYTES) {
     tooLarge(ctx, size);
   }
