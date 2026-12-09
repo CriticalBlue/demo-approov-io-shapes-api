@@ -1,5 +1,8 @@
 import crypto from 'crypto';
+import net from 'net';
 import { performance } from 'perf_hooks';
+import { verifyApiKey } from './api-key.js';
+import { describeClient } from './user-agent.js';
 import { readBooleanEnv } from './utils.js';
 
 const SERVICE_NAME = 'shapes-api';
@@ -164,6 +167,7 @@ const rejectionDetails = (ctx) => {
   return compact({
     stage: safeText(ctx.state.rejectionStage, 80) ||
       (ctx.status === 404 ? 'routing' : ctx.status === 405 ? 'method' : 'request'),
+    code: safeText(ctx.body?.error?.code, 80),
     reason: safeText(ctx.state.auth_failure || ctx.state.error?.message || ctx.body?.status, 300) ||
       (ctx.status === 404 ? 'route not found' : ctx.status === 405 ? 'method not allowed' : safeText(ctx.message, 300)),
     error: logValue(ctx.state.error)
@@ -178,6 +182,7 @@ const buildUsageEvent = (ctx, durationMs) => {
   const claims = ctx.state.approovClaims || {};
   const country = clientCountry(ctx);
   const clientIp = ctx.ip;
+  const client = describeClient(ctx.get('User-Agent'));
 
   const logClientIp = readBooleanEnv('LOG_CLIENT_IP', true);
   const logUserAgent = readBooleanEnv('LOG_USER_AGENT', true);
@@ -208,6 +213,8 @@ const buildUsageEvent = (ctx, durationMs) => {
     country,
     token_ip_matches_request: typeof claims.ip === 'string' && clientIp ? claims.ip === clientIp : undefined,
     user_agent: logUserAgent ? safeText(ctx.get('User-Agent'), 1000) : undefined,
+    // Platform, HTTP client, app, OS version and device model, where the User-Agent states them (see user-agent.js).
+    client: Object.keys(client).length ? client : undefined,
     auth: Object.keys(ctx.state.auth || {}).length ? ctx.state.auth : undefined,
     auth_checks: ctx.state.authChecks?.length ? logValue(ctx.state.authChecks) : undefined,
     auth_failure: safeText(ctx.state.auth_failure, 300),
@@ -302,7 +309,16 @@ const googleAnalyticsConfiguration = () => {
   };
 };
 
-const sendGoogleAnalyticsEvent = async (usageEvent, fetchImplementation = globalThis.fetch) => {
+// The client IP as GA expects it in ip_override: IPv4-mapped IPv6 addresses are sent as IPv4, anything that is not
+// an IP address is dropped.
+const analyticsIp = (value) => {
+  const ip = typeof value === 'string' ? value.replace(/^::ffff:(?=\d+\.\d+\.\d+\.\d+$)/, '') : '';
+  return net.isIP(ip) ? ip : undefined;
+};
+
+// options.clientIp: the client IP. It is sent as ip_override so GA can place the event on its location map; GA
+// uses it for location only. GA_SEND_CLIENT_IP=false turns this off.
+const sendGoogleAnalyticsEvent = async (usageEvent, fetchImplementation = globalThis.fetch, options = {}) => {
   if (!readBooleanEnv('ENABLE_GOOGLE_ANALYTICS', false)) {
     return { sent: false, reason: 'disabled' };
   }
@@ -331,6 +347,13 @@ const sendGoogleAnalyticsEvent = async (usageEvent, fetchImplementation = global
     approov_account: usageEvent.approov_account,
     app_id: usageEvent.app_id,
     country: usageEvent.country,
+    platform: usageEvent.client?.platform,
+    http_client: usageEvent.client?.http_client,
+    app: usageEvent.client?.app,
+    os_version: usageEvent.client?.os_version,
+    device_model: usageEvent.client?.device_model,
+    rejection_stage: usageEvent.rejection?.stage,
+    rejection_code: usageEvent.rejection?.code,
     engagement_time_msec: Math.max(1, Math.round(usageEvent.duration_ms || 1))
   });
   const body = compact({
@@ -340,6 +363,7 @@ const sendGoogleAnalyticsEvent = async (usageEvent, fetchImplementation = global
       ad_personalization: 'DENIED'
     },
     user_location: usageEvent.country ? { country_id: usageEvent.country } : undefined,
+    ip_override: readBooleanEnv('GA_SEND_CLIENT_IP', true) ? analyticsIp(options.clientIp) : undefined,
     events: [{ name: 'quickstart_api_request', params }]
   });
   const controller = new AbortController();
@@ -369,10 +393,10 @@ const sendGoogleAnalyticsEvent = async (usageEvent, fetchImplementation = global
   }
 };
 
-// Only requests that passed the Approov checks count as quickstart usage. Rejected requests and /hello need no
-// token, so anyone could write those events into the GA4 property.
-const shouldSendToAnalytics = usageEvent =>
-  usageEvent.supported_endpoint && usageEvent.endpoint === 'shapes' && usageEvent.outcome === 'success';
+// Every request with the correct API key counts as quickstart usage, whatever its outcome, so GA shows where
+// developers get stuck as well as where they succeed. The key is public in the quickstarts, so anyone who reads one
+// can add events: a correct key is still the best signal of quickstart use this API has.
+const shouldSendToAnalytics = (ctx) => verifyApiKey(ctx).valid;
 
 const usageTracking = () => async (ctx, next) => {
   const startedAt = performance.now();
@@ -386,8 +410,8 @@ const usageTracking = () => async (ctx, next) => {
     const requestLogLevel = ctx.status >= 500 ? 'error' : ctx.status >= 400 ? 'warn' : 'info';
     logEvent(requestLogLevel, usageEvent);
 
-    if (shouldSendToAnalytics(usageEvent)) {
-      void sendGoogleAnalyticsEvent(usageEvent).then((result) => {
+    if (shouldSendToAnalytics(ctx)) {
+      void sendGoogleAnalyticsEvent(usageEvent, globalThis.fetch, { clientIp: ctx.ip }).then((result) => {
         if (result.sent) {
           logEvent('info', {
             event: 'analytics_delivery',

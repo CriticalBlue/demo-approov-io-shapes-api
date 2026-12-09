@@ -165,7 +165,7 @@ service:"shapes-api" AND event:"api_request" AND supported_endpoint:true
 
 ## Optional Google Analytics export
 
-The API can send successful `/v1`, `/v3` and `/v5` `shapes` requests to Google Analytics 4 through the Measurement Protocol. Rejected requests and `/hello` are not sent, because they need no Approov token. At most 20 events are in flight at once; past that, events are dropped and logged as skipped. This export is disabled by default.
+The API can send every request that has the correct API key to Google Analytics 4 through the Measurement Protocol, whatever the endpoint or the outcome. A request with the correct key is taken as quickstart use, so GA shows where developers get stuck as well as where they succeed. The key is public in the quickstarts, so anyone who reads one can add events. Requests without the correct key are not sent. At most 20 events are in flight at once; past that, events are dropped and logged as skipped. This export is disabled by default.
 
 Set these environment variables:
 
@@ -178,7 +178,9 @@ TRACKING_HASH_SALT=replace_with_a_random_secret
 
 The exporter uses the European collection host by default. Set `GA_HOST=www.google-analytics.com` to use the global host.
 
-The exporter sends the `quickstart_api_request` custom event. It sends advertising consent as denied and never delays an API response.
+The exporter sends the `quickstart_api_request` custom event with `endpoint`, `api_version`, `status_code` and `outcome`. Where the User-Agent states them, it adds `platform` (`android`, `ios` or `flutter`), `http_client` (for example `okhttp/4.12.0` or `Alamofire/5.9.1`), `app` (the bundle ID from Alamofire, or the app name from URLSession), `os_version` and `device_model` (Android HttpURLConnection only). OkHttp sends only its own name and version, so the Android quickstarts cannot be told apart. The log line carries the same values under `client`. A rejected request adds `rejection_stage` and `rejection_code`, the same values as in the response's `error` object, for example `approov_token` and `token_expired`. The exporter sends advertising consent as denied and never delays an API response.
+
+Events are sent from the server, so GA cannot locate them by itself. The exporter sends the client IP as `ip_override`, which GA uses for location only. Set `GA_SEND_CLIENT_IP=false` to leave it out; events then have no location unless `CLIENT_COUNTRY_HEADER` gives a country.
 
 Each delivery produces a correlated structured log record. Filter on `event:"analytics_delivery"`, `event:"analytics_delivery_skipped"`, or `event:"analytics_delivery_failed"`. Failure records include the error name, message, stack, HTTP status, and the provider response body when one exists, but never the GA API secret.
 
@@ -214,6 +216,7 @@ HubSpot is not part of the runtime integration. Its current custom-event API req
 | `GA_MEASUREMENT_ID` | Empty | GA4 stream measurement ID. |
 | `GA_API_SECRET` | Empty | GA4 Measurement Protocol secret. |
 | `GA_HOST` | `region1.google-analytics.com` | GA4 collection host. |
+| `GA_SEND_CLIENT_IP` | `true` | Send the client IP to GA as `ip_override`, for location. |
 
 ## Tests
 
