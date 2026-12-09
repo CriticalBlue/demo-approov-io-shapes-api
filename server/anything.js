@@ -194,6 +194,8 @@ const compactDeep = (value) => {
 };
 
 const anything = async (ctx) => {
+  // The response reflects what the client sent, so a client must never read it as anything but JSON.
+  ctx.set('X-Content-Type-Options', 'nosniff');
   rateLimit(ctx);
 
   const declaredLength = Number.parseInt(ctx.get('Content-Length') || '0', 10);

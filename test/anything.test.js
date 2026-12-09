@@ -61,6 +61,8 @@ describe('/anything', () => {
     expect(response.status).toBe(200);
     expect(response.body).toMatchObject({ method: 'GET', path: '/anything' });
     expect(response.body.request_id).toBe(response.headers['x-request-id']);
+    expect(response.headers['content-type']).toMatch(/^application\/json/);
+    expect(response.headers['x-content-type-options']).toBe('nosniff');
     expect(response.body.approov.api_key).toMatchObject({ result: 'not_sent', error: { code: 'api_key_missing' } });
     expect(response.body.approov.approov_token).toMatchObject({ result: 'not_sent', error: { code: 'token_missing' } });
     expect(response.body.approov.message_signature).toMatchObject({ result: 'not_required', account: 'not_sent' });
