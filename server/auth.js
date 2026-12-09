@@ -76,7 +76,8 @@ const verifyToken = (ctx) => {
         valid: false,
         status: 'invalid approov token',
         error_name: err.name,
-        error_message: err.message
+        error_message: err.message,
+        error_expired_at: err.expiredAt
       };
     }
   }
