@@ -37,7 +37,7 @@ describe('v5 HTTP message signatures', () => {
   const tokenFor = (claims = {}) => jwt.sign({ did: deviceId, ipk, mskid: 'A8362-', ...claims }, secret, { expiresIn: '1m' });
 
   // Sends GET <path> to the server, signed for <signedUri> (by default the URI of the request itself).
-  const signedRequest = async ({ path = '/v5/shapes', signedUri, claims, headers = {}, signKeys = keys, ...options } = {}) => {
+  const signedRequest = async ({ path = '/v5/shapes', signedUri, claims, headers = {}, signKeys = keys, body, ...options } = {}) => {
     const token = tokenFor(claims);
     const requestHeaders = { 'approov-token': token, 'approov-traceid': 'AQAAAtraceid', ...headers };
     if (options.withoutTrace) {
@@ -52,7 +52,7 @@ describe('v5 HTTP message signatures', () => {
     for (const [name, value] of Object.entries({ ...requestHeaders, ...signature })) {
       pending.set(name, value);
     }
-    return pending;
+    return body === undefined ? pending : pending.set('Content-Type', 'text/plain').send(body);
   };
 
   const expectValid = response => {
@@ -118,6 +118,16 @@ describe('v5 HTTP message signatures', () => {
       }));
     });
 
+    test('a body with a matching Content-Digest', async () => {
+      const body = '{"shape":"circle"}';
+      const digest = `sha-256=:${crypto.createHash('sha256').update(body).digest('base64')}:`;
+      expectValid(await signedRequest({
+        body,
+        headers: { 'content-digest': digest },
+        components: ['@method', '@target-uri', 'approov-token', 'content-digest']
+      }));
+    });
+
     test('quickstart URL with a trailing slash', async () => {
       expectValid(await signedRequest({ path: '/v5/shapes/' }));
     });
@@ -160,6 +170,30 @@ describe('v5 HTTP message signatures', () => {
     test('a signature that does not cover the Approov token', async () => {
       expectRejected(await signedRequest({ components: ['@method', '@target-uri'] }),
         'invalid message signature: signature does not cover the approov token');
+    });
+
+    test('a signature that names the Approov token only in a parameter', async () => {
+      expectRejected(await signedRequest({ components: ['@method', '@target-uri'], extraParams: ';keyid="approov-token"' }),
+        'invalid message signature: signature does not cover the approov token');
+    });
+
+    test('a Content-Digest that does not match the body', async () => {
+      const digest = `sha-256=:${crypto.createHash('sha256').update('original').digest('base64')}:`;
+      expectRejected(await signedRequest({
+        body: 'changed',
+        headers: { 'content-digest': digest },
+        components: ['@method', '@target-uri', 'approov-token', 'content-digest']
+      }), 'invalid digest header');
+    });
+
+    test('a body too large to check its digest', async () => {
+      const body = 'x'.repeat(20000);
+      const digest = `sha-256=:${crypto.createHash('sha256').update(body).digest('base64')}:`;
+      expectRejected(await signedRequest({
+        body,
+        headers: { 'content-digest': digest },
+        components: ['@method', '@target-uri', 'approov-token', 'content-digest']
+      }), 'request body over 16384 bytes, too large to check its digest');
     });
 
     test('a signature older than five minutes', async () => {
