@@ -29,6 +29,15 @@ services:
       # No environment variables are inherited from the host environment.
       - .env.default
       - .env
+    environment:
+      # This service receives traffic only through the trusted Traefik network.
+      TRUST_PROXY: "true"
+    # Rotate the JSON request logs so they cannot fill the disk.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
     networks:
       - traefik
     labels:

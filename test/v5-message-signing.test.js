@@ -1,17 +1,23 @@
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import request from 'supertest';
-import { signAsRFC9421ToRequestOrResponse } from '@misskey-dev/node-http-message-signatures';
+import { accountKeyFor, signLikeLayer } from './helpers/layer-signer.js';
 
+// Each request here is signed the way a released service layer signs it. The profiles come from the default
+// signing factory of each layer version (see test/helpers/layer-signer.js).
 describe('v5 HTTP message signatures', () => {
   const secret = crypto.randomBytes(32);
+  const accountSecret = crypto.randomBytes(64);
   const apiKey = 'v5-test-api-key';
-  const keyPair = crypto.generateKeyPairSync('ec', {
+  const host = 'shapes.test';
+  const deviceId = crypto.randomBytes(16).toString('base64');
+  const installKeys = crypto.generateKeyPairSync('ec', {
     namedCurve: 'prime256v1',
     publicKeyEncoding: { type: 'spki', format: 'der' },
     privateKeyEncoding: { type: 'pkcs8', format: 'pem' }
   });
-  const publicKeyClaim = keyPair.publicKey.toString('base64');
+  const ipk = installKeys.publicKey.toString('base64');
+  const keys = { installPrivateKey: installKeys.privateKey, accountKey: accountKeyFor(accountSecret, deviceId) };
   let server;
 
   beforeAll(async () => {
@@ -28,103 +34,216 @@ describe('v5 HTTP message signatures', () => {
 
   afterAll(() => new Promise(resolve => server.close(resolve)));
 
-  const approovToken = claims => jwt.sign(claims, secret, { expiresIn: '1h' });
+  const tokenFor = (claims = {}) => jwt.sign({ did: deviceId, ipk, mskid: 'A8362-', ...claims }, secret, { expiresIn: '1m' });
 
-  const signatureHeaders = async (path = '/v5/shapes', identifiers = ['@method', '@path']) => {
-    const signableRequest = {
-      method: 'GET',
-      url: path,
-      headers: { host: 'shapes.test' }
-    };
-    await signAsRFC9421ToRequestOrResponse(signableRequest, {
-      approov: {
-        key: { privateKeyPem: keyPair.privateKey, keyId: 'installation-key' },
-        identifiers
-      }
+  // Sends GET <path> to the server, signed for <signedUri> (by default the URI of the request itself).
+  const signedRequest = async ({ path = '/v5/shapes', signedUri, claims, headers = {}, signKeys = keys, body, ...options } = {}) => {
+    const token = tokenFor(claims);
+    const requestHeaders = { 'approov-token': token, 'approov-traceid': 'AQAAAtraceid', ...headers };
+    if (options.withoutTrace) {
+      delete requestHeaders['approov-traceid'];
+    }
+    const signature = signLikeLayer(
+      { method: 'GET', targetUri: signedUri || `https://${host}${path}`, headers: requestHeaders },
+      signKeys,
+      options
+    );
+    const pending = request(server).get(path).set('Host', host).set('Api-Key', apiKey);
+    for (const [name, value] of Object.entries({ ...requestHeaders, ...signature })) {
+      pending.set(name, value);
+    }
+    return body === undefined ? pending : pending.set('Content-Type', 'text/plain').send(body);
+  };
+
+  const expectValid = response => {
+    expect(response.body.status).toMatch(/approoved with valid message signature/);
+    expect(response.body.message_signature).toEqual({ install: 'valid', account: 'not_sent' });
+    expect(response.status).toBe(200);
+  };
+
+  // Account signatures are accepted next to a valid install signature but never checked, and the response says so.
+  const expectValidWithAccountNotChecked = response => {
+    expect(response.body.status).toMatch(/approoved with valid install message signature, account signature not checked/);
+    expect(response.body.message_signature).toEqual({ install: 'valid', account: 'not_checked' });
+    expect(response.status).toBe(200);
+  };
+
+  const expectRejected = (response, status) => {
+    expect(response.status).toBe(400);
+    expect(response.body.status).toBe(status);
+  };
+
+  describe('requests from released service layers', () => {
+    test('okhttp, retrofit and Apple 3.5.x: install, alg first, byte sequence', async () => {
+      expectValid(await signedRequest({ paramOrder: 'alg-first' }));
     });
-    return {
-      'Signature-Input': signableRequest.headers['Signature-Input'],
-      Signature: signableRequest.headers.Signature
-    };
-  };
 
-  const signedRequest = async (options = {}) => {
-    const headers = await signatureHeaders(options.path, options.identifiers);
-    return request(server)
-      .get('/v5/shapes')
-      .set('Api-Key', apiKey)
-      .set('Approov-Token', approovToken({ ipk: options.ipk ?? publicKeyClaim }))
-      .set(headers);
-  };
+    test('okhttp 3.5.2-3.5.7 and React Native Android 3.5.8-3.5.9: signature as a quoted string', async () => {
+      expectValid(await signedRequest({ encoding: 'quoted-string' }));
+    });
 
-  test('keeps the health endpoint public', async () => {
-    const response = await request(server).get('/v5/hello');
+    test('3.7.x: install, alg last', async () => {
+      expectValid(await signedRequest({ paramOrder: 'alg-last' }));
+    });
+
+    test('3.7.x combined: install and account members, account not checked', async () => {
+      expectValidWithAccountNotChecked(await signedRequest({ members: ['install', 'account'], paramOrder: 'alg-last' }));
+    });
+
+    test('3.7.x combined from any account: a bad account member is not checked', async () => {
+      expectValidWithAccountNotChecked(await signedRequest({
+        members: ['install', 'account'],
+        signKeys: { ...keys, accountKey: crypto.randomBytes(64) }
+      }));
+    });
+
+    test('account only, when the token has no ipk: accepted, account not checked', async () => {
+      const response = await signedRequest({ members: ['account'], claims: { ipk: undefined } });
+
+      expect(response.status).toBe(200);
+      expect(response.body.status).toMatch(/approoved without message signature, account signature not checked/);
+      expect(response.body.message_signature).toEqual({ install: 'not_required', account: 'not_checked' });
+    });
+
+    test('Apple layers: explicit :443 in the signed target URI', async () => {
+      expectValid(await signedRequest({ signedUri: `https://${host}:443/v5/shapes` }));
+    });
+
+    test('Flutter: no trace header, empty-body Content-Digest on a GET', async () => {
+      const digest = `sha-256=:${crypto.createHash('sha256').update('').digest('base64')}:`;
+      expectValid(await signedRequest({
+        withoutTrace: true,
+        headers: { 'content-digest': digest },
+        components: ['@method', '@target-uri', 'approov-token', 'content-digest']
+      }));
+    });
+
+    test('a body with a matching Content-Digest', async () => {
+      const body = '{"shape":"circle"}';
+      const digest = `sha-256=:${crypto.createHash('sha256').update(body).digest('base64')}:`;
+      expectValid(await signedRequest({
+        body,
+        headers: { 'content-digest': digest },
+        components: ['@method', '@target-uri', 'approov-token', 'content-digest']
+      }));
+    });
+
+    test('quickstart URL with a trailing slash', async () => {
+      expectValid(await signedRequest({ path: '/v5/shapes/' }));
+    });
+
+    test('URL with a query string', async () => {
+      expectValid(await signedRequest({ path: '/v5/shapes?color=red&n=1' }));
+    });
+
+    test('device clock two minutes behind', async () => {
+      expectValid(await signedRequest({ created: Math.floor(Date.now() / 1000) - 120 }));
+    });
+
+    test('signature over @path instead of @target-uri', async () => {
+      expectValid(await signedRequest({ components: ['@method', '@path', 'approov-token'] }));
+    });
+  });
+
+  describe('requests that must be rejected', () => {
+    test('a missing signature when the token contains an ipk', async () => {
+      const response = await request(server)
+        .get('/v5/shapes')
+        .set('Api-Key', apiKey)
+        .set('Approov-Token', tokenFor());
+
+      expectRejected(response, 'malformed message signature');
+    });
+
+    test('a signature made for a different path', async () => {
+      expectRejected(await signedRequest({ signedUri: `https://${host}/v5/other` }), 'invalid message signature');
+    });
+
+    test('a signature made for a different host', async () => {
+      expectRejected(await signedRequest({ signedUri: 'https://other.test/v5/shapes' }), 'invalid message signature');
+    });
+
+    test('a signature that binds neither the path nor the target URI', async () => {
+      expectRejected(await signedRequest({ components: ['@method', 'approov-token'] }), 'malformed message signature');
+    });
+
+    test('a signature that does not cover the Approov token', async () => {
+      expectRejected(await signedRequest({ components: ['@method', '@target-uri'] }),
+        'invalid message signature: signature does not cover the approov token');
+    });
+
+    test('a signature that names the Approov token only in a parameter', async () => {
+      expectRejected(await signedRequest({ components: ['@method', '@target-uri'], extraParams: ';keyid="approov-token"' }),
+        'invalid message signature: signature does not cover the approov token');
+    });
+
+    test('a Content-Digest that does not match the body', async () => {
+      const digest = `sha-256=:${crypto.createHash('sha256').update('original').digest('base64')}:`;
+      expectRejected(await signedRequest({
+        body: 'changed',
+        headers: { 'content-digest': digest },
+        components: ['@method', '@target-uri', 'approov-token', 'content-digest']
+      }), 'invalid digest header');
+    });
+
+    test('a body too large to check its digest', async () => {
+      const body = 'x'.repeat(20000);
+      const digest = `sha-256=:${crypto.createHash('sha256').update(body).digest('base64')}:`;
+      expectRejected(await signedRequest({
+        body,
+        headers: { 'content-digest': digest },
+        components: ['@method', '@target-uri', 'approov-token', 'content-digest']
+      }), 'request body over 16384 bytes, too large to check its digest');
+    });
+
+    test('a signature older than five minutes', async () => {
+      expectRejected(await signedRequest({ created: Math.floor(Date.now() / 1000) - 600 }),
+        'invalid message signature: signature too old');
+    });
+
+    test('a signature created ten minutes in the future', async () => {
+      expectRejected(await signedRequest({ created: Math.floor(Date.now() / 1000) + 600 }),
+        'invalid message signature: signature created in the future');
+    });
+
+    test('an install signature from another key', async () => {
+      const other = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1', privateKeyEncoding: { type: 'pkcs8', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'der' } });
+      expectRejected(await signedRequest({ signKeys: { ...keys, installPrivateKey: other.privateKey } }), 'invalid message signature');
+    });
+
+    test('only an account member when the token has an ipk', async () => {
+      expectRejected(await signedRequest({ members: ['account'] }),
+        'install message signature required: account signatures are not checked by this API');
+    });
+
+    test('a malformed ipk claim', async () => {
+      expectRejected(await signedRequest({ claims: { ipk: 'not-a-public-key' } }), 'invalid message signature public key');
+    });
+  });
+
+  describe('requests that need no signature', () => {
+    test('a token without ipk', async () => {
+      const response = await request(server)
+        .get('/v5/shapes')
+        .set('Api-Key', apiKey)
+        .set('Approov-Token', jwt.sign({ did: deviceId }, secret, { expiresIn: '1m' }));
+
+      expect(response.status).toBe(200);
+      expect(response.body.status).toMatch(/approoved without message signature/);
+    });
+
+  });
+
+  test('keeps the single health endpoint public', async () => {
+    const response = await request(server).get('/hello');
 
     expect(response.status).toBe(200);
-    expect(response.body.text).toBe('Hello, World!');
+    expect(response.text).toBe('Hello, World!');
   });
 
   test('requires the API key before other v5 checks', async () => {
     const response = await request(server).get('/v5/shapes');
 
-    expect(response.status).toBe(400);
-    expect(response.body.status).toBe('missing the api key in the request');
-  });
-
-  test('requires an Approov token when enforcement is enabled', async () => {
-    const response = await request(server)
-      .get('/v5/shapes')
-      .set('Api-Key', apiKey);
-
-    expect(response.status).toBe(400);
-    expect(response.body.status).toBe('missing approov token');
-  });
-
-  test('preserves the unsigned compatibility path when the token has no ipk', async () => {
-    const response = await request(server)
-      .get('/v5/shapes')
-      .set('Api-Key', apiKey)
-      .set('Approov-Token', approovToken({}));
-
-    expect(response.status).toBe(200);
-    expect(response.body.status).toMatch(/approoved without message signature/);
-  });
-
-  test('accepts a valid P-256 signature bound to the request method and path', async () => {
-    const response = await signedRequest();
-
-    expect(response.status).toBe(200);
-    expect(response.body.status).toMatch(/approoved with valid message signature/);
-  });
-
-  test('rejects a missing signature when the token contains an ipk', async () => {
-    const response = await request(server)
-      .get('/v5/shapes')
-      .set('Api-Key', apiKey)
-      .set('Approov-Token', approovToken({ ipk: publicKeyClaim }));
-
-    expect(response.status).toBe(400);
-    expect(response.body.status).toBe('malformed message signature');
-  });
-
-  test('rejects a signature made for a different path', async () => {
-    const response = await signedRequest({ path: '/v5/other' });
-
-    expect(response.status).toBe(400);
-    expect(response.body.status).toBe('invalid message signature');
-  });
-
-  test('rejects signatures that do not bind the request path', async () => {
-    const response = await signedRequest({ identifiers: ['@method'] });
-
-    expect(response.status).toBe(400);
-    expect(response.body.status).toBe('malformed message signature');
-  });
-
-  test('returns a controlled error for a malformed ipk claim', async () => {
-    const response = await signedRequest({ ipk: 'not-a-public-key' });
-
-    expect(response.status).toBe(400);
-    expect(response.body.status).toBe('invalid message signature public key');
+    expectRejected(response, 'missing the api key in the request');
   });
 });

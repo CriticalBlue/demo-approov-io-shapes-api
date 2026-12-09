@@ -1,42 +1,19 @@
 // shapes api server - v5 protected routes
 
-import { debug, readBooleanEnv } from './utils.js';
+import { debug } from './utils.js';
 import Router from '@koa/router';
-// TODO remove API key check?
-import { verifyApiKey } from './api-key.js';
-import { verifyToken } from './auth.js';
-import { verifyHTTPSig } from './http-sig.js';
-
-const ENFORCE_APPROOV = readBooleanEnv('ENFORCE_APPROOV', true);
+import { recordAuthCheck, requireApiKey, requireApproovToken } from './access-control.js';
+import { ACCOUNT_NOT_CHECKED, hasAccountSignature, signatureRequired, verifyHTTPSig } from './http-sig.js';
+import { randomShape, versionedHello } from './shapes.js';
 
 // API key, approov token, and HTTP message signature checks
 
-const abortOnInvalidApiKey = (ctx) => {
-  const { valid, status } = verifyApiKey(ctx);
-
+const abortOnInvalidHTTPSig = (ctx, result) => {
+  const { valid, status } = result;
+  recordAuthCheck(ctx, 'message_signature', result);
   if (!valid) {
-    debug(`api key validation failed: ${status} - error`);
-    ctx.throw(400, status);
-  }
-
-  debug(`api key is valid`);
-}
-
-const abortOnInvalidApproovToken = (ctx, { valid, status }) => {
-  if (!valid) {
-    if (ENFORCE_APPROOV) {
-      debug(`authorization failed: ${status} - error`);
-      ctx.throw(400, status);
-    } else {
-      debug(`authorization failed: ${status} - warning only`);
-    }
-  } else {
-    debug('authorization passed');
-  }
-}
-
-const abortOnInvalidHTTPSig = (ctx, { valid, status }) => {
-  if (!valid) {
+    ctx.state.auth_failure = status;
+    ctx.state.rejectionStage = 'message_signature';
     debug(`HTTP signature validation failed: ${status} - error`);
     ctx.throw(400, status);
   }
@@ -50,24 +27,36 @@ const router = new Router({
   prefix: '/v5'
 });
 
+router.get('/hello', versionedHello('Hello, World! (healthy)'));
+
 // authorization
 
 router.use('/shapes', async (ctx, next) => {
-  abortOnInvalidApiKey(ctx);
+  requireApiKey(ctx);
 
   // Check the Approov token and extract the token claims
-  const tokenResult = verifyToken(ctx);
-  abortOnInvalidApproovToken(ctx, tokenResult);
+  const tokenResult = requireApproovToken(ctx);
 
-  // Check whether the Approov token contains an installation public key (ipk) claim. If it does, we use this to verify
-  // the HTTP signature. If it does not, we know that the message has no signature that we should check in the demo
-  // server and accept the message.
-  const pubKey = tokenResult.claims?.ipk;
+  // A token with an installation public key (ipk) means the request must carry a valid install signature. Account
+  // signatures are never checked by this API (see http-sig.js), only reported.
   ctx.state.messageSignatureVerified = false;
-  if (pubKey) {
-    const msgSignResult = await verifyHTTPSig(ctx, pubKey);
+  ctx.state.accountSignatureSent = hasAccountSignature(ctx);
+  if (signatureRequired(tokenResult.claims)) {
+    const msgSignResult = await verifyHTTPSig(ctx, tokenResult.claims);
     abortOnInvalidHTTPSig(ctx, msgSignResult);
     ctx.state.messageSignatureVerified = true;
+  } else {
+    ctx.state.auth = { ...ctx.state.auth, message_signature: 'not_required' };
+    ctx.state.authChecks = [
+      ...(ctx.state.authChecks || []),
+      {
+        control: 'message_signature',
+        result: 'not_required',
+        reason: 'Approov token has no ipk claim',
+        enforced: false,
+        signature_members: ctx.state.accountSignatureSent ? [ACCOUNT_NOT_CHECKED] : undefined
+      }
+    ];
   }
 
   await next();
@@ -75,27 +64,20 @@ router.use('/shapes', async (ctx, next) => {
 
 // handle authorized routes
 
-const hello = 'Hello, World!';
-
-router.get('/hello', async ctx => {
-  debug(`text: ${hello}`);
-  ctx.body = {
-    text: hello,
-    status: `${hello} (healthy)`
-  };
-});
-
-const shapes = [ 'Circle', 'Rectangle', 'Square', 'Triangle' ];
-
+// The response says which signatures were checked. Account signatures are always reported as not checked.
 router.get('/shapes', async ctx => {
-  const shape = shapes[Math.floor((Math.random() * shapes.length))];
-  debug(`shape: ${shape}`);
-  ctx.body = {
-    shape,
-    status: ctx.state.messageSignatureVerified ?
-      `${shape} (approoved with valid message signature)` :
-      `${shape} (approoved without message signature)`
-  };
+  const shape = randomShape();
+  const install = ctx.state.messageSignatureVerified ? 'valid' : 'not_required';
+  const account = ctx.state.accountSignatureSent ? 'not_checked' : 'not_sent';
+  let status = ctx.state.messageSignatureVerified ?
+    `${shape} (approoved with valid message signature)` :
+    `${shape} (approoved without message signature)`;
+  if (account === 'not_checked') {
+    status = ctx.state.messageSignatureVerified ?
+      `${shape} (approoved with valid install message signature, account signature not checked)` :
+      `${shape} (approoved without message signature, account signature not checked)`;
+  }
+  ctx.body = { shape, status, message_signature: { install, account } };
 });
 
 export default router;

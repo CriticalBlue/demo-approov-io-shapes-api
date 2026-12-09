@@ -1,14 +1,48 @@
-// shapes api server - HTTP message signature verification
+// shapes api server - HTTP message signature verification (RFC 9421)
+//
+// The Approov service layers send one Signature and one Signature-Input dictionary. It holds an `install` member
+// (ecdsa-p256-sha256, signed with a key held on the device), an `account` member (hmac-sha256, signed with a key
+// derived from the app's Approov account secret), or both.
+//
+// This API checks `install` members only, with the token's ipk claim. It never checks `account` members: every
+// Approov account can call this API, and each account's message signing secret is private to that account, so the
+// server cannot hold the key. An `account` member is accepted next to an `install` member and reported as not
+// checked, in the response and in the request log.
 
-import { createPublicKey } from 'crypto';
+import crypto, { createPublicKey } from 'crypto';
 import { debug } from './utils.js';
+import { MAX_BODY_BYTES, readRawBody } from './raw-body.js';
 // To add the following dependency to an ESM project, run:
 // npm install git+https://github.com/misskey-dev/node-http-message-signatures.git
-import { verifyDigestHeader, parseRequestSignature, verifyParsedSignature } from '@misskey-dev/node-http-message-signatures';
+import { verifyDigestHeader, parseRequestSignature } from '@misskey-dev/node-http-message-signatures';
 
-const REQUIRED_SIGNATURE_COMPONENTS = ['@method', '@path'];
+// A signature must bind the method and the request target. The service layers sign @target-uri; @path is still
+// accepted. The library drops a member that lacks any listed component, so try each set in turn.
+const REQUIRED_SIGNATURE_COMPONENT_SETS = [
+    ['@method', '@target-uri'],
+    ['@method', '@path']
+];
 
-const publicKeyPEMFromClaim = (publicKey) => {
+// Every signing layer version covers the token header, so a signature cannot be moved to another token.
+const TOKEN_COMPONENT = 'approov-token';
+
+// 3.5.x layers take `created` from the device clock, so allow for a device clock that is off by a few minutes.
+// Signatures older than this are refused even though they also carry a 15 s `expires`.
+const CLOCK_SKEW_SECONDS = 300;
+
+const ALGORITHM_FOR_MEMBER = {
+    install: 'ecdsa-p256-sha256',
+    account: 'hmac-sha256'
+};
+
+// okhttp 3.5.2-3.5.7 and React Native Android 3.5.8-3.5.9 send `install="<base64>"`, an RFC 8941 String, instead of
+// the Byte Sequence `install=:<base64>:`. The bytes are the same, so rewrite the String form before parsing.
+const normalizeSignatureHeader = (value) => value.replace(
+    /(^|,)(\s*[a-z*][a-z0-9_\-.*]*)="([A-Za-z0-9+/]+={0,2})"/g,
+    '$1$2=:$3:'
+);
+
+const publicKeyFromClaim = (publicKey) => {
     if (typeof publicKey !== 'string' || publicKey.length === 0 || publicKey.length > 4096) {
         throw new Error('invalid public key claim');
     }
@@ -32,72 +66,188 @@ const publicKeyPEMFromClaim = (publicKey) => {
         throw new Error('message signing requires an EC P-256 public key');
     }
 
-    return publicKeyObject.export({ type: 'spki', format: 'pem' });
+    return publicKeyObject;
 };
 
-// verifyHTTPSig verifies the signature of an HTTP message using the public key provided.
+// A token with an installation public key (ipk) means the request must carry an install signature.
+const signatureRequired = (claims) => Boolean(claims?.ipk);
+
+const ACCOUNT_NOT_CHECKED = {
+    member: 'account',
+    result: 'not_checked',
+    reason: 'account signatures use a secret that is private to each Approov account, so this API cannot check them'
+};
+
+// Whether the request carries an `account` signature member, read from Signature-Input without checking it.
+const hasAccountSignature = (ctx) => /(^|,)\s*account\s*=/.test(ctx.get('Signature-Input') || '');
+
+// Apple layers sign @target-uri as the app wrote the URL, so an explicit :443 can be in the signed value even though
+// it never reaches the server. Try the base with and without it.
+const signatureBaseVariants = (base) => {
+    const variants = [base];
+    const match = base.match(/^"@target-uri": (https:\/\/[^/:?#\s]+)([/?][^\n]*)?$/m);
+    if (match) {
+        variants.push(base.replace(match[0], `"@target-uri": ${match[1]}:443${match[2] || ''}`));
+    }
+    return variants;
+};
+
+const verifyInstallMember = (entry, publicKey) => {
+    if (entry.algorithm && entry.algorithm.toLowerCase() !== ALGORITHM_FOR_MEMBER.install) {
+        return { member: 'install', result: 'invalid', reason: `unexpected alg ${entry.algorithm}` };
+    }
+
+    const signature = Buffer.from(entry.signature, 'base64');
+    const dsaEncoding = signature.length === 64 ? 'ieee-p1363' : 'der';
+    for (const base of signatureBaseVariants(entry.base)) {
+        if (crypto.verify('sha256', Buffer.from(base), { key: publicKey, dsaEncoding }, signature)) {
+            return { member: 'install', result: 'valid' };
+        }
+    }
+    return { member: 'install', result: 'invalid', reason: 'signature does not match' };
+};
+
+// The components an RFC 9421 member covers, from its serialized Signature-Input parameters. Only the inner list
+// counts: a parameter such as keyid="approov-token" does not cover the header.
+const coveredComponents = (params) => {
+    const list = params.match(/^\(([^)]*)\)/);
+    return list ? [...list[1].matchAll(/"([^"]+)"/g)].map(match => match[1]) : [];
+};
+
+// Checks that apply to every member before its signature is checked.
+const checkParameters = (entry, nowSeconds) => {
+    if (!coveredComponents(entry.params).includes(TOKEN_COMPONENT)) {
+        return 'signature does not cover the approov token';
+    }
+    if (typeof entry.created !== 'number') {
+        return 'signature has no created time';
+    }
+    if (entry.created > nowSeconds + CLOCK_SKEW_SECONDS) {
+        return 'signature created in the future';
+    }
+    if (entry.created < nowSeconds - CLOCK_SKEW_SECONDS) {
+        return 'signature too old';
+    }
+    if (typeof entry.expires === 'number' && entry.expires < nowSeconds - CLOCK_SKEW_SECONDS) {
+        return 'signature expired';
+    }
+    return null;
+};
+
+const parseBoundSignature = (request) => {
+    let lastError;
+    for (const requiredComponents of REQUIRED_SIGNATURE_COMPONENT_SETS) {
+        try {
+            return parseRequestSignature(request, {
+                requiredComponents: { rfc9421: requiredComponents },
+                // checkParameters applies the time limits and names the reason, so keep the library's check loose
+                clockSkew: { forward: 24 * 3600 * 1000, delay: 24 * 3600 * 1000 }
+            });
+        } catch (error) {
+            lastError = error;
+        }
+    }
+    throw lastError;
+};
+
+// verifyHTTPSig checks the request's install signature with the token's ipk claim.
 //
-// ctx: the context of the request as specified by Koa (https://koajs.com/#request)
-// publicKey: the public key to use for verification (the message signing secret from the Approov account for account
-//     message signing or the public key from the Approov token for device message signing)
-// return: an object with the following properties:
-//     valid: a boolean indicating whether the signature is valid or not
-//     status: a string with the status of the verification
-const verifyHTTPSig = async (ctx, publicKey) => {
+// ctx: the Koa context of the request
+// claims: the verified Approov token claims
+// return: { valid, status, members } where members lists the result for each signature member
+const verifyHTTPSig = async (ctx, claims) => {
     debug('>>> Check HTTP message signature <<<');
 
-    let publicKeyPEM;
+    let publicKey;
     try {
-        publicKeyPEM = publicKeyPEMFromClaim(publicKey);
+        publicKey = publicKeyFromClaim(claims.ipk);
     } catch (error) {
-        debug(`Invalid message signature public key: ${error}`);
-        return { valid: false, status: 'invalid message signature public key' };
+        debug(`Invalid message signature key: ${error}`);
+        return {
+            valid: false,
+            status: 'invalid message signature public key',
+            error_name: error.name,
+            error_message: error.message
+        };
     }
-    debug(`Public Key ASN.1 Base64: ${publicKey}`);
-    debug(`Public Key PEM: ${publicKeyPEM}`);
-    
-    // Check the digest header if it exists (pass the node request object (ctx.req), *not* the Koa request object (ctx.request))
+
+    // Check the digest header if it exists (pass the node request object (ctx.req), *not* the Koa request object)
     if (ctx.req.headers['content-digest'] || ctx.req.headers['digest']) {
-        const requestBody = ctx.request.rawBody || '';
+        // Routes without a body of their own leave the body unread, so read it here. Hashing an empty body instead
+        // would reject every request whose body is not empty.
+        let requestBody = ctx.request.rawBody;
+        if (requestBody === undefined) {
+            const { body, size } = await readRawBody(ctx.req);
+            if (size > MAX_BODY_BYTES) {
+                return { valid: false, status: `request body over ${MAX_BODY_BYTES} bytes, too large to check its digest` };
+            }
+            requestBody = body;
+            ctx.request.rawBody = body;
+        }
         const digestVerified = await verifyDigestHeader(ctx.req, requestBody, true, (...args) => debug(args.map(arg => JSON.stringify(arg)).join(' ')));
         if (!digestVerified) {
             return { valid: false, status: 'invalid digest header' };
         }
     }
 
-    // Check the signature
-    let parsedSignature = null;
+    // Parse a copy of the request so a rewritten Signature header never reaches the request log.
+    const signatureHeader = ctx.req.headers.signature;
+    const request = {
+        method: ctx.req.method,
+        url: ctx.req.url,
+        headers: {
+            ...ctx.req.headers,
+            ...(typeof signatureHeader === 'string' ? { signature: normalizeSignatureHeader(signatureHeader) } : {})
+        }
+    };
+
+    let parsedSignature;
     try {
-        // pass the node request object (ctx.req), *not* the Koa request object (ctx.request)
-        parsedSignature = parseRequestSignature(ctx.req, {
-            requiredComponents: {
-                rfc9421: REQUIRED_SIGNATURE_COMPONENTS
-            }
-        });
+        parsedSignature = parseBoundSignature(request);
         if (parsedSignature.version !== 'rfc9421') {
             return { valid: false, status: 'unsupported message signature format' };
         }
-        debug(`Parsed Signature: ${JSON.stringify(parsedSignature, null, 2)}`);
     } catch (error) {
         debug(`Malformed message signature: ${error}`);
-        debug(`Request Headers: ${JSON.stringify(ctx.req.headers, null, 2)}`);
-        return { valid: false, status: 'malformed message signature' };
+        return {
+            valid: false,
+            status: 'malformed message signature',
+            error_name: error.name,
+            error_message: error.message
+        };
     }
 
-    // Verify the signature
-    try {
-        const signatureVerified = await verifyParsedSignature(parsedSignature, publicKeyPEM, (...args) => debug(args));
-        if (!signatureVerified) {
-            debug(`Request Headers: ${JSON.stringify(ctx.req.headers, null, 2)}`);
-            return { valid: false, status: 'invalid message signature' };
+    const nowSeconds = Math.floor(Date.now() / 1000);
+    const members = [];
+    for (const [label, entry] of parsedSignature.value) {
+        const member = ALGORITHM_FOR_MEMBER[label] ? label :
+            Object.keys(ALGORITHM_FOR_MEMBER).find(name => ALGORITHM_FOR_MEMBER[name] === entry.algorithm?.toLowerCase());
+        if (member === 'account') {
+            members.push(ACCOUNT_NOT_CHECKED);
+            continue;
         }
-    } catch (error) {
-        debug(`Message signature error: ${error}`);
-        debug(`Request Headers: ${JSON.stringify(ctx.req.headers, null, 2)}`);
-        return { valid: false, status: 'message signature error' };
+        if (member !== 'install') {
+            members.push({ member: label, result: 'not_checked', reason: 'unknown signature label' });
+            continue;
+        }
+        const problem = checkParameters(entry, nowSeconds);
+        members.push(problem ? { member: 'install', result: 'invalid', reason: problem } : verifyInstallMember(entry, publicKey));
     }
-    debug(`Request Headers: ${JSON.stringify(ctx.req.headers, null, 2)}`);
-    return { valid: true, status: 'valid HTTP message signature' };
-}
 
-export { verifyHTTPSig };
+    const install = members.find(result => result.member === 'install');
+    if (!install) {
+        // Accepting only an account member would let any request skip the install check with a signature that is
+        // never checked.
+        const status = members.some(result => result.member === 'account') ?
+            'install message signature required: account signatures are not checked by this API' :
+            'install message signature required';
+        return { valid: false, status, members };
+    }
+    if (install.result !== 'valid') {
+        const status = install.reason === 'signature does not match' ? 'invalid message signature' : `invalid message signature: ${install.reason}`;
+        return { valid: false, status, members };
+    }
+    return { valid: true, status: 'valid install message signature', members };
+};
+
+export { ACCOUNT_NOT_CHECKED, hasAccountSignature, signatureRequired, verifyHTTPSig };

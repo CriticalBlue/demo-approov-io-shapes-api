@@ -1,169 +1,86 @@
 // shapes api server - Approov token verification
 
-import { debug } from './utils.js';
-import crypto from 'crypto';
+import { debug, readBooleanEnv } from './utils.js';
 import jwt from 'jsonwebtoken';
-import { registerDeviceWithValue, getDeviceValue, resetDeviceValue } from './device-register.js';
-import { decodeObjectFromListOfListsJsonUtf8B64url as decodePayload, encodeListOfListsJsonUtf8B64urlFromObject as encodePayload } from './custom-payload.js';
-
-const ALLOW_DEBUG_TOKENS = process.env.ALLOW_DEBUG_TOKENS === 'true';
 
 const approovTokenHeader = 'Approov-Token'.toLowerCase();
-const authenticationHeader = 'Authorization'.toLowerCase();
 
-const verifyToken = (ctx, payClaimData) => {
+// An empty key would let anyone sign a valid HS256 token, so refuse short keys.
+const MIN_APPROOV_SECRET_BYTES = 32;
+
+// The token fetch status names the Approov SDK reports. Service layers send the status in place of the token when
+// setUseApproovStatusIfNoToken is on, and some send it in an Approov-Status header next to an empty token header.
+// Only these names count as a status: any other value, such as `undefined` from an unset variable, is a malformed
+// token, so the server never reports a status the SDK did not send.
+const FETCH_STATUS_NAMES = new Set([
+  'success', 'no_network', 'mitm_detected', 'poor_network', 'no_approov_service', 'bad_url', 'unknown_url',
+  'unprotected_url', 'no_network_permission', 'missing_lib_dependency', 'internal_error', 'rejected', 'disabled',
+  'unknown_key'
+]);
+
+const isFetchStatus = (value) => FETCH_STATUS_NAMES.has((value || '').trim().toLowerCase());
+
+const fetchStatus = (ctx, tokenValue) => {
+  const candidate = isFetchStatus(tokenValue) ? tokenValue : ctx.headers['approov-status'];
+  return isFetchStatus(candidate) ? candidate.trim().toLowerCase() : undefined;
+};
+
+const approovSecret = () => Buffer.from(process.env.APPROOV_SECRET || '', 'base64');
+
+const assertApproovSecret = () => {
+  if (approovSecret().length < MIN_APPROOV_SECRET_BYTES) {
+    throw new Error(`APPROOV_SECRET must decode to at least ${MIN_APPROOV_SECRET_BYTES} bytes`);
+  }
+};
+
+const verifyToken = (ctx) => {
   debug('>>> Check Approov token <<<');
 
-  const APPROOV_SECRET=Buffer.from(process.env.APPROOV_SECRET || '', 'base64');
-  const approovToken = ctx.headers[approovTokenHeader];
-  if (!approovToken) {
-    return { valid: false, status: 'missing approov token' };
+  const APPROOV_SECRET = approovSecret();
+  const approovToken = (ctx.headers[approovTokenHeader] || '').trim();
+  if (!approovToken || isFetchStatus(approovToken)) {
+    const approovStatus = fetchStatus(ctx, approovToken);
+    return {
+      valid: false,
+      status: approovStatus ? `missing approov token (approov status: ${approovStatus})` : 'missing approov token',
+      approov_status: approovStatus
+    };
   }
-  debug(`approov-token: ${approovToken}`);
-  debug(`ALLOW_DEBUG_TOKENS: ${process.env.ALLOW_DEBUG_TOKENS} - ${ALLOW_DEBUG_TOKENS}`)
+  if (APPROOV_SECRET.length < MIN_APPROOV_SECRET_BYTES) {
+    return { valid: false, status: 'approov secret not configured' };
+  }
   let claims = null;
-  if (ALLOW_DEBUG_TOKENS && approovToken.startsWith('{')) {
+  if (readBooleanEnv('ALLOW_DEBUG_TOKENS', false) && approovToken.startsWith('{')) {
     // permit dummy approov token which is just the JSON claims string
     try {
       claims = JSON.parse(approovToken);
-      debug(`succeeded dummy approov token JSON decode: ${approovToken}`)
+      debug('succeeded dummy approov token JSON decode');
     } catch (error) {
-      debug(`failed dummy approov token JSON decode: ${approovToken}, ${error}`);
-      return { valid: false, status: 'failed dummy approov token JSON decode' };
+      debug(`failed dummy approov token JSON decode: ${error}`);
+      return {
+        valid: false,
+        status: 'failed dummy approov token JSON decode',
+        error_name: error.name,
+        error_message: error.message
+      };
     }
   } else {
     try {
       claims = jwt.verify(approovToken, APPROOV_SECRET, {algorithms: ['HS256']});
-    } catch(err) {
-      return { valid: false, status: 'invalid approov token' };
-    }
-  }
-  // If the payClaimData is truthy, then check the pay claim of the token
-  // against the hash of the payClaimData
-  if (payClaimData) {
-    debug('>>> Check Approov token binding <<<');
-    const payClaimValue = claims['pay'];
-    if (!payClaimValue) {
-      debug('missing pay claim in Approov; binding comparison ignored');
-    } else {
-      const payClaimDataHash = crypto.createHash('sha256').update(payClaimData).digest('base64');
-      if (payClaimValue !== payClaimDataHash) {
-        debug(`approov-pay-claim mismatch: claim ${payClaimValue} != data hash ${payClaimDataHash}`);
-        return { valid: false, status: 'approov token pay claim mismatch' };
+      // jsonwebtoken checks exp only when the claim is there, and a token without it never expires
+      if (typeof claims?.exp !== 'number') {
+        throw new jwt.JsonWebTokenError('jwt has no numeric exp claim');
       }
+    } catch(err) {
+      return {
+        valid: false,
+        status: 'invalid approov token',
+        error_name: err.name,
+        error_message: err.message
+      };
     }
   }
-  return { valid: true, status: 'valid approov token', token: approovToken, claims: claims };
+  return { valid: true, status: 'valid approov token', claims };
 }
 
-const verifyApproovAuthTokenBinding = (ctx) => {
-  debug('>>> Check Approov Auth Token Binding');
-
-  const authString = ctx.headers[authenticationHeader];
-  if (!authString) {
-    return { valid: false, status: 'missing bearer authentication' };
-  }
-  const split = authString.split(/\s(.+)/);
-  if (split.length < 2 || split[0].toLowerCase() !== 'bearer') {
-    return { valid: false, status: 'invalid bearer authentication' };
-  }
-  const authData = split[1];
-
-  return verifyToken(ctx, authData);
-}
-
-const payloadCheckers = [
-  (data, responseData) => {
-    if (typeof data.id !== 'string' || data.id.length === 0) {
-      return false;
-    }
-    responseData.id = data.id;
-    return true;
-  }
-];
-
-const processPayloadResults = (keys, data) => {
-  const deviceResult = {pass: true};
-  const responseData = {};
-  for (const [idx, checker] of payloadCheckers.entries()) {
-    if (!checker(data, responseData)) {
-      debug(`checker@${idx} caused failure`);
-      deviceResult.pass = false;
-    }
-  }
-  const encodedResponseResult = encodePayload(responseData, keys);
-  if (!encodedResponseResult.valid) {
-    debug('failed response payload encoding: ' + encodedResponseResult.status);
-    deviceResult.pass = false;
-    return [ deviceResult, '' ];  
-  }
-
-  return [ deviceResult, encodedResponseResult.data ];
-}
-
-const CUSTOM_PAYLOAD_HEADER = 'Pay-Content'.toLowerCase();
-const CUSTOM_PAYLOAD_RESPONSE_HEADER = 'Pay-Response'.toLowerCase();
-const verifyCustomPayloadWithToken = (ctx, registerNewDevice) => {
-  var payloadResult, tokenResult;
-  // read the payload if one is present
-  const b64urlData = ctx.headers[CUSTOM_PAYLOAD_HEADER];
-  if (b64urlData) {
-    // decode payload
-    var payloadResult = decodePayload(b64urlData);
-    // { valid: true|false, status: <msg>, data: resultData, keys: keys, jsonData: decodedResult.jsonData };
-    if (!payloadResult.valid) {
-      return { valid: false, status: 'device fail; invalid data in payload header' };
-    }
-    tokenResult = verifyToken(ctx, payloadResult.jsonData)
-    // return { valid: true, status: 'valid approov token', token: approovToken, claims: claims };
-  } else {
-    tokenResult = verifyToken(ctx)
-  }
-  // check for a valid token
-  if (!tokenResult.valid) {
-    return tokenResult;
-  }
-  const deviceId = tokenResult.claims.did;
-  if (typeof deviceId !== 'string' || deviceId.length === 0) {
-    return { valid: false, status: 'device fail; missing device id' };
-  }
-  // check for register new device flag and set it up with at least the current token
-  if (registerNewDevice) {
-    registerDeviceWithValue(deviceId, {pass: true, token: tokenResult.token})
-  }
-  // Retrieve the registered device properties
-  const deviceResult = getDeviceValue(deviceId);
-  if (!deviceResult) {
-    return { valid: false, status: 'device fail; not registered' };
-  }
-
-  // now check the rest of the payload properties if they are present
-  if (payloadResult) {
-    const [newDeviceResult, payloadResponse] = processPayloadResults(payloadResult.keys, payloadResult.data)
-    // add the raw token to the result for future matching
-    newDeviceResult.token = tokenResult.token;
-    resetDeviceValue(deviceId, newDeviceResult);
-    // add the response header to the generated value whether or not the
-    // payload result check was successful
-    ctx.set(CUSTOM_PAYLOAD_RESPONSE_HEADER, payloadResponse)
-    const result = {response: payloadResponse};
-    if (newDeviceResult.pass) {
-      result.valid = true;
-      result.status = 'device pass; updated payload properties';
-    } else {
-      result.valid = false;
-      result.status = 'device fail; updated token';
-    }
-    return result;
-  }
-  // no payload result, just check that the device is registered with a passing result
-  if (!deviceResult.pass) {
-    return { valid: false, status: 'device fail; cached payload check fail' };
-  }
-  if (deviceResult.token !== tokenResult['token']) {
-    return { valid: false, status: 'device fail; unknown token' };
-  }
-  return {valid: true, status: 'device pass; matching token'};
-}
-
-export { verifyToken, verifyApproovAuthTokenBinding, verifyCustomPayloadWithToken };
+export { assertApproovSecret, verifyToken };
