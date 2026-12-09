@@ -11,6 +11,7 @@
 
 import crypto, { createPublicKey } from 'crypto';
 import { debug } from './utils.js';
+import { MAX_BODY_BYTES, readRawBody } from './raw-body.js';
 // To add the following dependency to an ESM project, run:
 // npm install git+https://github.com/misskey-dev/node-http-message-signatures.git
 import { verifyDigestHeader, parseRequestSignature } from '@misskey-dev/node-http-message-signatures';
@@ -172,7 +173,17 @@ const verifyHTTPSig = async (ctx, claims) => {
 
     // Check the digest header if it exists (pass the node request object (ctx.req), *not* the Koa request object)
     if (ctx.req.headers['content-digest'] || ctx.req.headers['digest']) {
-        const requestBody = ctx.request.rawBody || '';
+        // Routes without a body of their own leave the body unread, so read it here. Hashing an empty body instead
+        // would reject every request whose body is not empty.
+        let requestBody = ctx.request.rawBody;
+        if (requestBody === undefined) {
+            const { body, size } = await readRawBody(ctx.req);
+            if (size > MAX_BODY_BYTES) {
+                return { valid: false, status: `request body over ${MAX_BODY_BYTES} bytes, too large to check its digest` };
+            }
+            requestBody = body;
+            ctx.request.rawBody = body;
+        }
         const digestVerified = await verifyDigestHeader(ctx.req, requestBody, true, (...args) => debug(args.map(arg => JSON.stringify(arg)).join(' ')));
         if (!digestVerified) {
             return { valid: false, status: 'invalid digest header' };
