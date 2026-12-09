@@ -9,6 +9,7 @@
 //   encoding: 'byte-sequence' or 'quoted-string' (okhttp 3.5.2-3.5.7, React Native Android 3.5.8-3.5.9)
 //   targetUri: the @target-uri value exactly as the layer signs it
 //   created: the created time in seconds, for clock skew tests
+//   extraParams: text added to the end of the signature parameters, for example ';keyid="x"'
 import crypto from 'crypto';
 
 export const accountKeyFor = (accountSecret, deviceId) =>
@@ -39,9 +40,10 @@ export const signLikeLayer = (request, keys, options = {}) => {
     const params = options.paramOrder === 'alg-last'
       ? `${list};created=${created};expires=${expires};alg="${alg}"`
       : `${list};alg="${alg}";created=${created};expires=${expires}`;
+    const signedParams = params + (options.extraParams || '');
     const base = [
       ...components.map(component => `"${component}": ${componentValue(component, request)}`),
-      `"@signature-params": ${params}`
+      `"@signature-params": ${signedParams}`
     ].join('\n');
 
     const signature = member === 'install'
@@ -51,7 +53,7 @@ export const signLikeLayer = (request, keys, options = {}) => {
       ? `${member}="${signature.toString('base64')}"`
       : `${member}=:${signature.toString('base64')}:`;
 
-    inputs.push(`${member}=${params}`);
+    inputs.push(`${member}=${signedParams}`);
     signatures.push(encoded);
   }
 

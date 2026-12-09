@@ -23,7 +23,7 @@ const REQUIRED_SIGNATURE_COMPONENT_SETS = [
 ];
 
 // Every signing layer version covers the token header, so a signature cannot be moved to another token.
-const TOKEN_COMPONENT = '"approov-token"';
+const TOKEN_COMPONENT = 'approov-token';
 
 // 3.5.x layers take `created` from the device clock, so allow for a device clock that is off by a few minutes.
 // Signatures older than this are refused even though they also carry a 15 s `expires`.
@@ -106,9 +106,16 @@ const verifyInstallMember = (entry, publicKey) => {
     return { member: 'install', result: 'invalid', reason: 'signature does not match' };
 };
 
+// The components an RFC 9421 member covers, from its serialized Signature-Input parameters. Only the inner list
+// counts: a parameter such as keyid="approov-token" does not cover the header.
+const coveredComponents = (params) => {
+    const list = params.match(/^\(([^)]*)\)/);
+    return list ? [...list[1].matchAll(/"([^"]+)"/g)].map(match => match[1]) : [];
+};
+
 // Checks that apply to every member before its signature is checked.
 const checkParameters = (entry, nowSeconds) => {
-    if (!entry.params.includes(TOKEN_COMPONENT)) {
+    if (!coveredComponents(entry.params).includes(TOKEN_COMPONENT)) {
         return 'signature does not cover the approov token';
     }
     if (typeof entry.created !== 'number') {

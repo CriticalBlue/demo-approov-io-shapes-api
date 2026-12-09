@@ -162,6 +162,11 @@ describe('v5 HTTP message signatures', () => {
         'invalid message signature: signature does not cover the approov token');
     });
 
+    test('a signature that names the Approov token only in a parameter', async () => {
+      expectRejected(await signedRequest({ components: ['@method', '@target-uri'], extraParams: ';keyid="approov-token"' }),
+        'invalid message signature: signature does not cover the approov token');
+    });
+
     test('a signature older than five minutes', async () => {
       expectRejected(await signedRequest({ created: Math.floor(Date.now() / 1000) - 600 }),
         'invalid message signature: signature too old');
