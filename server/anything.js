@@ -25,9 +25,21 @@ const PROXY_HEADER = /^(x-forwarded-.+|x-real-ip|forwarded|via|cdn-loop|true-cli
 let rateWindow = 0;
 const requestsInWindow = new Map();
 
+// Read on each request, and checked once at startup (assertAnythingRateLimit) so a typo cannot silently become the
+// default.
 const rateLimitPerMinute = () => {
-  const value = Number.parseInt(process.env.ANYTHING_RATE_LIMIT_PER_MINUTE || '', 10);
-  return Number.isInteger(value) && value > 0 ? value : DEFAULT_RATE_LIMIT_PER_MINUTE;
+  const value = (process.env.ANYTHING_RATE_LIMIT_PER_MINUTE || '').trim();
+  if (value === '') {
+    return DEFAULT_RATE_LIMIT_PER_MINUTE;
+  }
+  if (!/^[0-9]+$/.test(value) || Number(value) < 1) {
+    throw new Error('ANYTHING_RATE_LIMIT_PER_MINUTE must be a whole number of at least 1');
+  }
+  return Number(value);
+};
+
+const assertAnythingRateLimit = () => {
+  rateLimitPerMinute();
 };
 
 const rateLimit = (ctx) => {
@@ -236,4 +248,5 @@ const router = new Router();
 router.all('/anything', anything);
 router.all('/anything/{*path}', anything);
 
+export { assertAnythingRateLimit };
 export default router;

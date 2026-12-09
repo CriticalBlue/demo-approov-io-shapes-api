@@ -33,6 +33,17 @@ describe('startup configuration', () => {
     expect(result.stderr).toContain("LOG_CLIENT_IP must be either 'true' or 'false'");
   });
 
+  test('starts with a valid /anything rate limit', () => {
+    expect(startServer({ ANYTHING_RATE_LIMIT_PER_MINUTE: '10' }).status).toBe(0);
+  });
+
+  test.each(['1O', '0', '-5', 'off'])('refuses to start with the /anything rate limit %s', value => {
+    const result = startServer({ ANYTHING_RATE_LIMIT_PER_MINUTE: value });
+
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain('ANYTHING_RATE_LIMIT_PER_MINUTE must be a whole number of at least 1');
+  });
+
   test('names every invalid flag at once', () => {
     const result = startServer({ ENABLE_LOGGING: 'on', ENFORCE_HTTPS: '1' });
 
