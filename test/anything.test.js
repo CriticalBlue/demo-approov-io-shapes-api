@@ -133,6 +133,23 @@ describe('/anything', () => {
     expect(response.body.json).toEqual({ shape: 'circle' });
   });
 
+  test('with two install signatures, the one that decides the result is the one shown', async () => {
+    const approovToken = token({ ipk });
+    // The server rebuilds each base from the request, so the members are told apart by their component order.
+    const sign = components =>
+      signLikeLayer({ method: 'GET', targetUri: `https://${host}/anything`, headers: { 'approov-token': approovToken } },
+        keys, { components });
+    const first = sign(['@method', '@target-uri', 'approov-token']);
+    const second = sign(['@target-uri', '@method', 'approov-token']);
+    const response = await request(server).get('/anything').set('Host', host).set('Api-Key', apiKey)
+      .set('Approov-Token', approovToken)
+      .set('Signature-Input', `${first['Signature-Input']}, ${second['Signature-Input'].replace(/^install=/, 'sig2=')}`)
+      .set('Signature', `${first.Signature}, ${second.Signature.replace(/^install=/, 'sig2=')}`);
+
+    expect(response.body.approov.message_signature.result).toBe('valid');
+    expect(response.body.approov.message_signature.covered_components).toEqual(['@method', '@target-uri', 'approov-token']);
+  });
+
   test('a Content-Digest that does not match the body is reported, not rejected', async () => {
     const response = await request(server).post('/anything').set('Host', host).set('Api-Key', apiKey)
       .set('Approov-Token', token({ ipk })).set('Content-Digest', 'sha-256=:AAAA:').send('changed');

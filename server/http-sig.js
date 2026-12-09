@@ -248,7 +248,8 @@ const verifyHTTPSig = async (ctx, claims) => {
             members.push({ member: label, result: 'not_checked', reason: 'unknown signature label' });
             continue;
         }
-        signed = { covered_components: coveredComponents(entry.params), signature_base: entry.base };
+        // The first install member decides the result, so report what that member signed.
+        signed ??= { covered_components: coveredComponents(entry.params), signature_base: entry.base };
         const problem = checkParameters(entry, nowSeconds);
         members.push(problem ? { member: 'install', result: 'invalid', ...problem } : verifyInstallMember(entry, publicKey));
     }
