@@ -116,7 +116,8 @@ describe('rejection details', () => {
         'invalid approov token', 'approov_token', 'token_expired');
 
       expect(error.expired_seconds_ago).toBeGreaterThanOrEqual(90);
-      expect(error.hint).toMatch(/short-lived/);
+      expect(error.expired_at).toEqual(expect.any(String));
+      expect(error.hint).toMatch(/expired_seconds_ago/);
     });
 
     test('signed with another secret, as for a device that failed attestation', async () => {
@@ -193,6 +194,7 @@ describe('rejection details', () => {
       expect(response.body.status).toBe('route not found');
       expect(response.body.error).toMatchObject({ stage: 'routing', code: 'route_not_found' });
       expect(response.body.error.supported_endpoints).toContain('GET /v5/shapes');
+      expect(response.body.error.hint).toBe('This path is not one of the supported endpoints.');
       expect(response.body.error.request_id).toBe(response.headers['x-request-id']);
     });
 

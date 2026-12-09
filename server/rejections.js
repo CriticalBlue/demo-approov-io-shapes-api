@@ -40,7 +40,6 @@ const explainApiKey = (result) => {
 const FETCH_STATUS_HINTS = {
   no_network: 'The SDK could not reach Approov. Check the device network and retry.',
   poor_network: 'The SDK could not reach Approov. Check the device network and retry.',
-  untrusted_network: 'The SDK did not trust the network connection to Approov, for example because a proxy intercepts TLS.',
   mitm_detected: 'The SDK did not trust the network connection to Approov, for example because a proxy intercepts TLS.',
   no_approov_service: 'The SDK could not reach the Approov service. Retry later.'
 };
@@ -76,8 +75,8 @@ const explainToken = (result) => {
       reason: message,
       expired_at: expiredAt?.toISOString(),
       expired_seconds_ago: expiredAt ? Math.round((Date.now() - expiredAt.getTime()) / 1000) : undefined,
-      hint: 'Approov tokens are short-lived. Send the request soon after the SDK adds the token, and do not cache or ' +
-        'replay tokens. Also check the server clock if this happens to every request.'
+      hint: 'The token had expired when this server received it. expired_seconds_ago says by how much. Check how ' +
+        'long the request took to arrive after the SDK added the token, and the server clock.'
     });
   }
   if (result.error_name === 'NotBeforeError') {
@@ -89,9 +88,7 @@ const explainToken = (result) => {
       stage: 'approov_token',
       code: 'token_signature_invalid',
       reason: message,
-      hint: 'The token is not signed with the secret this API uses. A device that fails attestation gets a token ' +
-        'that is not valid on purpose. Run approov token -check <token> to see why the device was rejected. Also ' +
-        'check that the token was fetched for shapes.approov.io.'
+      hint: 'The token is not signed with the secret this API uses. Run approov token -check <token> to see why.'
     };
   }
   if (message === 'jwt has no numeric exp claim') {
@@ -104,7 +101,7 @@ const explainToken = (result) => {
   }
   if (/malformed|invalid token|jwt must be provided|decode/i.test(message)) {
     return { stage: 'approov_token', code: 'token_malformed', reason: message,
-      hint: 'The Approov-Token header is not a JWT. Send the token exactly as the SDK returns it, with no prefix.' };
+      hint: 'The Approov-Token header is not a JWT. Send the token exactly as the SDK returns it.' };
   }
   return { stage: 'approov_token', code: 'token_invalid', reason: message,
     hint: 'Run approov token -check <token> to see what is wrong with the token.' };
@@ -117,20 +114,18 @@ const SIGNATURE_HINTS = {
     '@method and @target-uri (or @path).',
   signature_mismatch: 'The signature does not match the request this server received. Compare signature_base with ' +
     'the base your app signed: a proxy or the app changing the URL, method or a covered header after signing breaks it.',
-  token_not_covered: 'The installation signature must cover the approov-token header. The default signing ' +
-    'configuration of every Approov service layer does this.',
-  created_missing: 'The installation signature must have a created parameter. The default signing configuration ' +
-    'of every Approov service layer adds it.',
+  token_not_covered: 'The installation signature must cover the approov-token header.',
+  created_missing: 'The installation signature must have a created parameter.',
   signature_time: 'The signature created time is more than 5 minutes from the server clock. Check the device clock, ' +
     'and do not reuse a signed request.',
   unexpected_alg: 'The installation signature must use ecdsa-p256-sha256.',
   install_signature_required: 'This API checks the installation message signature only. Account signatures use a ' +
-    'secret that is private to your Approov account, so they are never checked here. Sign with the installation key ' +
-    'as well, which is the default.',
+    'secret that is private to your Approov account, so they are never checked here. Sign the request with the ' +
+    'installation key as well.',
   invalid_ipk: 'The ipk claim in the token is not an EC P-256 public key. Approov sets this claim: send the token ' +
     'exactly as the SDK returns it.',
-  content_digest_mismatch: 'Content-Digest does not match the body this server received. Something changed the body ' +
-    'after the app signed it.'
+  content_digest_mismatch: 'Content-Digest does not match the body this server received. Compare it with the ' +
+    'digest of the body the app sent.'
 };
 
 const explainSignature = (result) => compact({
@@ -138,7 +133,7 @@ const explainSignature = (result) => compact({
   code: result.code || 'signature_invalid',
   reason: result.error_message || result.members?.find(member => member.result === 'invalid')?.reason || result.status,
   ...result.details,
-  hint: SIGNATURE_HINTS[result.code] || 'Run the request again with message signing on, as the quickstart describes.'
+  hint: SIGNATURE_HINTS[result.code] || 'The installation message signature is not valid. reason says which check failed.'
 });
 
 const explainRoute = (ctx) => {
@@ -160,7 +155,7 @@ const explainRoute = (ctx) => {
       code: 'route_not_found',
       reason: `${ctx.method} ${ctx.path} is not served by this API`,
       supported_endpoints: SUPPORTED_ENDPOINTS,
-      hint: 'Older Shapes routes were removed. Use one of the supported endpoints.'
+      hint: 'This path is not one of the supported endpoints.'
     }
   };
 };
