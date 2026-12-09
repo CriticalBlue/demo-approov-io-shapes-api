@@ -470,6 +470,14 @@ describe('endpoint names', () => {
     expect(buildUsageEvent(ctx, 5).response.body).toMatchObject({ error: { code: 'rate_limited' } });
   });
 
+  test.each(['/', '/assets/site.css'])('names %s as the landing page and does not log its response body', path => {
+    const ctx = { ...context(), path, originalUrl: path, url: path, body: Buffer.from('<!DOCTYPE html>') };
+    const event = buildUsageEvent(ctx, 5);
+
+    expect(event).toMatchObject({ endpoint: 'landing', api_version: 'web', supported_endpoint: true });
+    expect(event.response.body).toBeUndefined();
+  });
+
   test('keeps /anythingelse unmatched', () => {
     const ctx = { ...context(), path: '/anythingelse', originalUrl: '/anythingelse', url: '/anythingelse' };
 

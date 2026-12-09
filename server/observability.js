@@ -18,6 +18,8 @@ const SUPPORTED_ENDPOINTS = new Map([
 // /anything takes any method and path. It is logged like other endpoints but never sent to Google Analytics, which
 // counts successful shapes requests only.
 const ANYTHING_ENDPOINT = { endpoint: 'anything', api_version: 'debug' };
+// The landing page at / and its files. The response body is HTML or an image, so it is not logged.
+const LANDING_ENDPOINT = { endpoint: 'landing', api_version: 'web' };
 const GA_HOSTS = new Set(['www.google-analytics.com', 'region1.google-analytics.com']);
 // Each send waits up to 1.5 s. Past this many in flight, new events are dropped rather than queued.
 const MAX_GA_SENDS_IN_FLIGHT = 20;
@@ -178,7 +180,8 @@ const buildUsageEvent = (ctx, durationMs) => {
   // The router accepts a trailing slash, and the quickstarts call /v1/shapes/ and /v1/hello/ with one.
   const path = ctx.path.length > 1 ? ctx.path.replace(/\/+$/, '') : ctx.path;
   const route = SUPPORTED_ENDPOINTS.get(`${ctx.method} ${path}`) ||
-    (path === '/anything' || path.startsWith('/anything/') ? ANYTHING_ENDPOINT : undefined);
+    (path === '/anything' || path.startsWith('/anything/') ? ANYTHING_ENDPOINT : undefined) ||
+    (['GET', 'HEAD'].includes(ctx.method) && (path === '/' || path.startsWith('/assets/')) ? LANDING_ENDPOINT : undefined);
   const claims = ctx.state.approovClaims || {};
   const country = clientCountry(ctx);
   const clientIp = ctx.ip;
@@ -239,7 +242,8 @@ const buildUsageEvent = (ctx, durationMs) => {
       message: safeText(ctx.message, 300),
       headers: responseHeaders(ctx),
       // A successful /anything response repeats the request, which is already logged above.
-      body: readBooleanEnv('LOG_RESPONSE_BODY', true) && !(route === ANYTHING_ENDPOINT && ctx.status < 400) ?
+      body: readBooleanEnv('LOG_RESPONSE_BODY', true) &&
+        !((route === ANYTHING_ENDPOINT || route === LANDING_ENDPOINT) && ctx.status < 400) ?
         logValue(ctx.body) : undefined
     })
   });

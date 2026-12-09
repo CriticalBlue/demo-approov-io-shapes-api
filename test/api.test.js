@@ -83,8 +83,63 @@ test('GET /v1/shapes/ with a trailing slash still works', async () => {
   expect(shapes).toContain(response.body.shape);
 });
 
+test('GET / serves the landing page with the quickstarts', async () => {
+  const response = await request(server).get('/');
+
+  expect(response.status).toBe(200);
+  expect(response.type).toBe('text/html');
+  expect(response.text).toContain('<meta name="robots" content="noindex">');
+  expect(response.text).toContain('https://github.com/approov/quickstart-android-kotlin-okhttp');
+  expect(response.headers['content-security-policy']).toMatch(/default-src 'none'/);
+  expect(response.headers['x-content-type-options']).toBe('nosniff');
+});
+
+test('every file the landing page links is served', async () => {
+  const page = (await request(server).get('/')).text;
+  const paths = [...new Set([...page.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map(match => match[1]))];
+
+  expect(paths.length).toBeGreaterThanOrEqual(4);
+  for (const path of paths) {
+    const response = await request(server).get(path);
+    expect([path, response.status]).toEqual([path, 200]);
+  }
+});
+
+test('GET / answers 304 when the page has not changed', async () => {
+  const first = await request(server).get('/');
+  const second = await request(server).get('/').set('If-None-Match', first.headers.etag);
+
+  expect(first.headers['cache-control']).toBe('no-cache');
+  expect(first.headers.etag).toBeTruthy();
+  expect(second.status).toBe(304);
+  expect(second.text).toBe('');
+});
+
 test.each([
-  '/',
+  ['/assets/site.css', 'text/css'],
+  ['/assets/favicon.svg', 'image/svg+xml'],
+  ['/assets/app-shape.webp', 'image/webp']
+])('GET %s serves the file as %s', async (path, type) => {
+  const response = await request(server).get(path);
+
+  expect(response.status).toBe(200);
+  expect(response.type).toBe(type);
+});
+
+test.each([
+  '/assets/missing.css',
+  '/assets/..%2Fserver%2Findex.js',
+  '/assets/../server/index.js',
+  '/assets/',
+  '/index.html'
+])('GET %s serves no file', async path => {
+  const response = await request(server).get(path);
+
+  expect(response.status).toBe(404);
+  expect(response.body.error.code).toBe('route_not_found');
+});
+
+test.each([
   '/robots.txt',
   '/shapes',
   '/v1/forms',
