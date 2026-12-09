@@ -8,14 +8,21 @@ const approovTokenHeader = 'Approov-Token'.toLowerCase();
 // An empty key would let anyone sign a valid HS256 token, so refuse short keys.
 const MIN_APPROOV_SECRET_BYTES = 32;
 
-// A token fetch status name such as NO_NETWORK. A JWT always contains dots, so it never matches. Service layers
-// send the status in place of the token when setUseApproovStatusIfNoToken is on, and some send it in an
-// Approov-Status header next to an empty token header.
-const STATUS_NAME = /^[A-Za-z_]{2,40}$/;
+// The token fetch status names the Approov SDK reports. Service layers send the status in place of the token when
+// setUseApproovStatusIfNoToken is on, and some send it in an Approov-Status header next to an empty token header.
+// Only these names count as a status: any other value, such as `undefined` from an unset variable, is a malformed
+// token, so the server never reports a status the SDK did not send.
+const FETCH_STATUS_NAMES = new Set([
+  'success', 'no_network', 'mitm_detected', 'poor_network', 'no_approov_service', 'bad_url', 'unknown_url',
+  'unprotected_url', 'no_network_permission', 'missing_lib_dependency', 'internal_error', 'rejected', 'disabled',
+  'unknown_key'
+]);
+
+const isFetchStatus = (value) => FETCH_STATUS_NAMES.has((value || '').trim().toLowerCase());
 
 const fetchStatus = (ctx, tokenValue) => {
-  const candidate = STATUS_NAME.test(tokenValue) ? tokenValue : (ctx.headers['approov-status'] || '').trim();
-  return STATUS_NAME.test(candidate) ? candidate.toLowerCase() : undefined;
+  const candidate = isFetchStatus(tokenValue) ? tokenValue : ctx.headers['approov-status'];
+  return isFetchStatus(candidate) ? candidate.trim().toLowerCase() : undefined;
 };
 
 const approovSecret = () => Buffer.from(process.env.APPROOV_SECRET || '', 'base64');
@@ -31,7 +38,7 @@ const verifyToken = (ctx) => {
 
   const APPROOV_SECRET = approovSecret();
   const approovToken = (ctx.headers[approovTokenHeader] || '').trim();
-  if (!approovToken || STATUS_NAME.test(approovToken)) {
+  if (!approovToken || isFetchStatus(approovToken)) {
     const approovStatus = fetchStatus(ctx, approovToken);
     return {
       valid: false,

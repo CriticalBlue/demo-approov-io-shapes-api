@@ -67,6 +67,23 @@ describe('Approov token checks', () => {
     expect(response.body.status).toBe('missing approov token (approov status: no_network)');
   });
 
+  test('does not take a word that is not a fetch status for one', async () => {
+    const response = await shapes('undefined');
+
+    expect(response.status).toBe(400);
+    expect(response.body.status).toBe('invalid approov token');
+  });
+
+  test('ignores an Approov-Status header that is not a fetch status', async () => {
+    const response = await request(server)
+      .get('/v3/shapes')
+      .set('Api-Key', apiKey)
+      .set('Approov-Status', 'whatever');
+
+    expect(response.status).toBe(400);
+    expect(response.body.status).toBe('missing approov token');
+  });
+
   test('treats an empty token header as no token', async () => {
     const response = await request(server)
       .get('/v3/shapes')
