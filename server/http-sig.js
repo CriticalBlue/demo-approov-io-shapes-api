@@ -188,7 +188,12 @@ const verifyHTTPSig = async (ctx, claims) => {
         if (requestBody === undefined) {
             const { body, size } = await readRawBody(ctx.req);
             if (size > MAX_BODY_BYTES) {
-                return { valid: false, status: `request body over ${MAX_BODY_BYTES} bytes, too large to check its digest` };
+                return {
+                    valid: false,
+                    status: `request body over ${MAX_BODY_BYTES} bytes, too large to check its digest`,
+                    code: 'body_too_large',
+                    details: { body_bytes: size, max_body_bytes: MAX_BODY_BYTES }
+                };
             }
             requestBody = body;
             ctx.request.rawBody = body;
