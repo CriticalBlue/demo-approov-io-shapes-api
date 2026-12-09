@@ -102,7 +102,7 @@ curl -s https://shapes.approov.io/anything/test?a=1 -H "Api-Key: <quickstart key
 
 Limits:
 
-- Headers added by the proxies in front of the API (`X-Forwarded-*`, `X-Real-Ip`, `Forwarded`, `Via`, `CDN-Loop`, `True-Client-Ip`, `CF-*`) are left out. `removed_proxy_headers` lists their names.
+- Headers added by the proxies in front of the API are left out: `X-Forwarded-*`, `X-Real-Ip`, `CDN-Loop`, `True-Client-IP` and Cloudflare's `CF-Connecting-IP`, `CF-Connecting-IPv6`, `CF-IPCountry`, `CF-Ray`, `CF-Visitor`, `CF-EW-Via` and `CF-Worker`. `removed_proxy_headers` lists their names. Any other header the app sends, such as `CF-Access-Client-Id`, is echoed.
 - Bodies over 16384 bytes get `413` with the code `body_too_large`.
 - Each client IP can make 60 requests a minute (`ANYTHING_RATE_LIMIT_PER_MINUTE`). After that it gets `429` with the code `rate_limited` and a `Retry-After` header.
 - Requests are logged like any other, without the response body, which repeats the request. They are never sent to Google Analytics.

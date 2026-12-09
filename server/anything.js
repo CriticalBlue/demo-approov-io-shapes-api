@@ -16,9 +16,15 @@ import { readBooleanEnv } from './utils.js';
 const MAX_BODY_BYTES = 16 * 1024;
 const DEFAULT_RATE_LIMIT_PER_MINUTE = 60;
 
-// Headers that the proxies in front of this server add. They are not what the client sent, and some name internal
-// hosts, so they are left out of the echo. Only their names are listed.
-const PROXY_HEADER = /^(x-forwarded-.+|x-real-ip|forwarded|via|cdn-loop|true-client-ip|cf-.+)$/;
+// Headers that the proxies in front of this server add: the reverse proxy sets X-Forwarded-* and X-Real-Ip, and
+// Cloudflare sets the CF-* names below, CDN-Loop and True-Client-IP. They are not what the client sent, and some
+// name internal hosts, so they are left out of the echo and only their names are listed. Other headers, such as
+// CF-Access-Client-Id or Via sent by the app, are echoed.
+const PROXY_HEADERS = new Set([
+  'x-real-ip', 'cdn-loop', 'true-client-ip', 'cf-connecting-ip', 'cf-connecting-ipv6', 'cf-ipcountry', 'cf-ray',
+  'cf-visitor', 'cf-ew-via', 'cf-worker'
+]);
+const isProxyHeader = (name) => name.startsWith('x-forwarded-') || PROXY_HEADERS.has(name);
 
 // A fixed one-minute window per client IP. The whole table is dropped when the minute changes, so it cannot grow
 // beyond the clients of one minute.
@@ -116,7 +122,7 @@ const echoedHeaders = (ctx) => {
   const headers = {};
   const removed = [];
   for (const [name, value] of Object.entries(ctx.headers)) {
-    if (PROXY_HEADER.test(name)) {
+    if (isProxyHeader(name)) {
       removed.push(name);
     } else {
       headers[name] = value;

@@ -93,9 +93,11 @@ describe('/anything', () => {
   test('headers added by proxies are left out and only named', async () => {
     const response = await request(server).get('/anything')
       .set('X-Forwarded-Server', 'internal-proxy-1').set('X-Real-Ip', '10.0.0.1').set('CF-Ray', 'abc')
-      .set('X-Custom', 'kept');
+      .set('X-Custom', 'kept').set('CF-Access-Client-Id', 'app-sent').set('Via', '1.1 app-proxy');
 
     expect(response.body.headers['x-custom']).toBe('kept');
+    expect(response.body.headers['cf-access-client-id']).toBe('app-sent');
+    expect(response.body.headers.via).toBe('1.1 app-proxy');
     expect(response.body.removed_proxy_headers).toEqual(['cf-ray', 'x-forwarded-server', 'x-real-ip']);
     expect(JSON.stringify(response.body)).not.toContain('internal-proxy-1');
   });
