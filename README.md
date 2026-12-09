@@ -178,7 +178,7 @@ TRACKING_HASH_SALT=replace_with_a_random_secret
 
 The exporter uses the European collection host by default. Set `GA_HOST=www.google-analytics.com` to use the global host.
 
-The exporter sends the `quickstart_api_request` custom event with `endpoint`, `api_version`, `status_code` and `outcome`. A rejected request adds `rejection_stage` and `rejection_code`, the same values as in the response's `error` object, for example `approov_token` and `token_expired`. The exporter sends advertising consent as denied and never delays an API response.
+The exporter sends the `quickstart_api_request` custom event with `endpoint`, `api_version`, `status_code` and `outcome`. Where the User-Agent states them, it adds `platform` (`android`, `ios` or `flutter`), `http_client` (for example `okhttp/4.12.0` or `Alamofire/5.9.1`), `app` (the bundle ID from Alamofire, or the app name from URLSession), `os_version` and `device_model` (Android HttpURLConnection only). OkHttp sends only its own name and version, so the Android quickstarts cannot be told apart. The log line carries the same values under `client`. A rejected request adds `rejection_stage` and `rejection_code`, the same values as in the response's `error` object, for example `approov_token` and `token_expired`. The exporter sends advertising consent as denied and never delays an API response.
 
 Events are sent from the server, so GA cannot locate them by itself. The exporter sends the client IP as `ip_override`, which GA uses for location only. Set `GA_SEND_CLIENT_IP=false` to leave it out; events then have no location unless `CLIENT_COUNTRY_HEADER` gives a country.
 

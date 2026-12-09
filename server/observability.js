@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import net from 'net';
 import { performance } from 'perf_hooks';
 import { verifyApiKey } from './api-key.js';
+import { describeClient } from './user-agent.js';
 import { readBooleanEnv } from './utils.js';
 
 const SERVICE_NAME = 'shapes-api';
@@ -181,6 +182,7 @@ const buildUsageEvent = (ctx, durationMs) => {
   const claims = ctx.state.approovClaims || {};
   const country = clientCountry(ctx);
   const clientIp = ctx.ip;
+  const client = describeClient(ctx.get('User-Agent'));
 
   const logClientIp = readBooleanEnv('LOG_CLIENT_IP', true);
   const logUserAgent = readBooleanEnv('LOG_USER_AGENT', true);
@@ -211,6 +213,8 @@ const buildUsageEvent = (ctx, durationMs) => {
     country,
     token_ip_matches_request: typeof claims.ip === 'string' && clientIp ? claims.ip === clientIp : undefined,
     user_agent: logUserAgent ? safeText(ctx.get('User-Agent'), 1000) : undefined,
+    // Platform, HTTP client, app, OS version and device model, where the User-Agent states them (see user-agent.js).
+    client: Object.keys(client).length ? client : undefined,
     auth: Object.keys(ctx.state.auth || {}).length ? ctx.state.auth : undefined,
     auth_checks: ctx.state.authChecks?.length ? logValue(ctx.state.authChecks) : undefined,
     auth_failure: safeText(ctx.state.auth_failure, 300),
@@ -343,6 +347,11 @@ const sendGoogleAnalyticsEvent = async (usageEvent, fetchImplementation = global
     approov_account: usageEvent.approov_account,
     app_id: usageEvent.app_id,
     country: usageEvent.country,
+    platform: usageEvent.client?.platform,
+    http_client: usageEvent.client?.http_client,
+    app: usageEvent.client?.app,
+    os_version: usageEvent.client?.os_version,
+    device_model: usageEvent.client?.device_model,
     rejection_stage: usageEvent.rejection?.stage,
     rejection_code: usageEvent.rejection?.code,
     engagement_time_msec: Math.max(1, Math.round(usageEvent.duration_ms || 1))

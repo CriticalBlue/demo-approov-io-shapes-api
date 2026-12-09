@@ -339,6 +339,23 @@ describe('which requests reach Google Analytics', () => {
     await expect(track(noKey)).resolves.toHaveLength(0);
   });
 
+  test('sends what the User-Agent says about the client, and nothing it does not say', async () => {
+    configureAnalytics();
+    const withAgent = agent => {
+      const headers = { ...context().headers, 'user-agent': agent };
+      return { ...context(), headers, get: name => headers[name.toLowerCase()] || '' };
+    };
+    const [ios] = await track(withAgent('ShapesApp/1.0 (swift-moya.shapes.approov.io; build:1; iOS 17.2.0) Alamofire/5.9.1'));
+    const [android] = await track(withAgent('okhttp/4.12.0'));
+
+    expect(ios.events[0].params).toMatchObject({
+      platform: 'ios', http_client: 'Alamofire/5.9.1', app: 'swift-moya.shapes.approov.io', os_version: 'iOS 17.2.0'
+    });
+    expect(android.events[0].params).toMatchObject({ platform: 'android', http_client: 'okhttp/4.12.0' });
+    expect(android.events[0].params).not.toHaveProperty('app');
+    expect(android.events[0].params).not.toHaveProperty('device_model');
+  });
+
   test('sends an IPv4-mapped client IP as IPv4', async () => {
     configureAnalytics();
     const [payload] = await track({ ...context(), ip: '::ffff:198.51.100.7' });
