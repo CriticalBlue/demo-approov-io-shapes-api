@@ -86,7 +86,25 @@ code {
 
 .brand b { font-weight: 650; }
 
-.brand-mark { width: 42px; height: 14px; }
+.approov-logo { display: block; height: 34px; width: auto; }
+
+.a-navy { fill: #004360; }
+.a-magenta { fill: #b91684; }
+.a-green { fill: #86b74c; }
+.a-rule { fill: #b3b5bb; }
+.a-word { fill: #404041; }
+
+/* The official logo for dark backgrounds is all white. */
+@media (prefers-color-scheme: dark) {
+  .approov-logo * { fill: #ffffff; }
+}
+
+.brand-name {
+  padding-left: 12px;
+  border-left: 1px solid var(--line);
+  line-height: 24px;
+  font-weight: 650;
+}
 
 .top nav { display: flex; gap: 22px; font-size: 14px; }
 
