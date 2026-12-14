@@ -503,10 +503,12 @@ td:last-child { color: var(--ink-2); min-width: 220px; }
 
 .cards a {
   position: relative;
-  display: block;
   height: 100%;
   line-height: 1.35;
-  padding: 14px 40px 14px 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 40px 10px 10px;
   font-size: 15px;
   color: var(--ink-2);
   text-decoration: none;
@@ -517,6 +519,71 @@ td:last-child { color: var(--ink-2); min-width: 220px; }
 }
 
 .cards b { color: var(--ink); font-weight: 600; white-space: nowrap; }
+
+/* Tutorial card icons: Simple Icons (CC0) brand marks, Lucide (ISC) where a brand has none.
+   A brand colour too faint on the card background falls back to the text colour. */
+
+.sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+
+.ico {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  padding: 8px;
+  border-radius: 9px;
+  color: var(--c);
+  fill: var(--c);
+  background: color-mix(in srgb, var(--c) 13%, transparent);
+}
+
+.ico-kotlin { --c: #7f52ff; }
+.ico-openjdk { --c: #000000; }
+.ico-swift { --c: #f05138; }
+.ico-apple { --c: #000000; }
+.ico-react { --c: var(--ink); }
+.ico-flutter { --c: #02569b; }
+.ico-dotnet { --c: #512bd4; }
+.ico-apachecordova { --c: var(--ink); }
+.ico-ionic { --c: #3880ff; }
+.ico-nativescript { --c: #65adf1; }
+.ico-blocks { --c: var(--ink-2); }
+.ico-javascript { --c: var(--ink); }
+.ico-nodedotjs { --c: #5fa04e; }
+.ico-express { --c: #0a0a0a; }
+.ico-koa { --c: #33333d; }
+.ico-nestjs { --c: #e0234e; }
+.ico-python { --c: #3776ab; }
+.ico-flask { --c: #3babc3; }
+.ico-django { --c: #092e20; }
+.ico-fastapi { --c: #009688; }
+.ico-go { --c: #00add8; }
+.ico-spring { --c: #6db33f; }
+.ico-php { --c: #777bb4; }
+.ico-laravel { --c: #ff2d20; }
+.ico-ruby { --c: #cc342d; }
+.ico-rubyonrails { --c: #d30001; }
+.ico-vapor { --c: #0d0d0d; }
+.ico-phoenixframework { --c: #fd4f00; }
+.ico-cloud { --c: var(--ink-2); }
+.ico-googlecloud { --c: #4285f4; }
+.ico-cloudflareworkers { --c: #f38020; }
+.ico-kong { --c: #003459; }
+.ico-nginx { --c: #009639; }
+.ico-network { --c: var(--ink-2); }
+
+@media (prefers-color-scheme: dark) {
+  .ico-openjdk { --c: var(--ink); }
+  .ico-apple { --c: var(--ink); }
+  .ico-react { --c: #61dafb; }
+  .ico-dotnet { --c: var(--ink); }
+  .ico-apachecordova { --c: #e8e8e8; }
+  .ico-javascript { --c: #f7df1e; }
+  .ico-express { --c: var(--ink); }
+  .ico-koa { --c: var(--ink); }
+  .ico-django { --c: var(--ink); }
+  .ico-vapor { --c: var(--ink); }
+  .ico-kong { --c: var(--ink); }
+}
 
 .cards a::after {
   content: "";
